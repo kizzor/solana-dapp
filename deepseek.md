@@ -108,7 +108,7 @@
   3. Owner: browser mint with a real wallet is still unplayed (headless cannot sign).
   4. Optional polish: FunnelView ALL COINS price column shows `0.00` and 24H VOL rounds to whole ETH.
   5. Redeploy local harness if exact-output swaps should be tried on the node; any future live `LaunchFeeHook` deployment must include the §6.85 fix.
-- **Repo:** `markdowns/solana-dapp`, branch `main`, HEAD `a448403`. All §6.71–§6.85 work is uncommitted (incl. `contracts/LaunchFeeHook.sol`, `contracts/mocks/ExactOutSwapHarness.sol`, `test/launch-v4.test.ts`). Production `www.ransomematrix.xyz` still serves the old build. Never rebuild from HEAD.
+- **Repo:** `markdowns/solana-dapp`, branch `main`. §6.71–§6.85 committed at `1bc25f3` and pushed to `origin/main` (session 68). `vercel.json` cron cleared at `b15080c` because Vercel Hobby rejects the every-minute `* * * * *` schedule. Production `www.ransomematrix.xyz` now serves the new build (deployed session 68 with `npx vercel --prod`). `/api/keeper` returns 401 without the secret; keeper needs an external scheduler until a Pro plan cron is available. Untracked debug images/scripts and `.tmp-*` stay out of git. Never rebuild from HEAD.
 - **Session rules:** never read/print `.env*` or secrets; never open `markdowns/solana-dapp/freebuff.md`; never `git add -A`; stage only listed paths; test before commit; update this resume block every session; write simple English.
 - **Dev server caution:** `npm run build` while `next dev` runs wipes `.next`; restart `npm run dev` after a build.
-- **Gate command:** `npx hardhat compile`, `npx hardhat test`, `npx tsc --noEmit`, `npm run build`. Last gate (session 68): compile 0, 136 tests passing, tsc 0.
+- **Gate command:** `npx hardhat compile`, `npx hardhat test`, `npx tsc --noEmit`, `npm run build`. Last gate (session 68): compile 0, 136 tests passing, tsc 0, Vercel production build passed.
