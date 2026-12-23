@@ -16,12 +16,12 @@ interface IJackpotSink {
  * Flow:  operator reports a fill (notionalE6 in USDG 6 dp) ->
  *          fee = notionalE6 * (builderBps + bridgeBps) / 10000  (USDG, 6 dp)
  *          pull `fee` USDG from `payer` ->
- *          swap USDG -> WETH -> HEIST (one two-hop exactInput) ->
- *          JackpotRouter.injectJackpot(heistOut, "perps")
+ *          swap USDG -> WETH -> RAFFLE (one two-hop exactInput) ->
+ *          JackpotRouter.injectJackpot(raffleOut, "perps")
  *          -> vault.creditJackpot (100%, no treasury skim, source = "perps")
  *
  * Why the skim-free door: ticket deposits pay the 1% treasury skim; fee inflows
- * must not, or the "29 of every 30 bps funds the jackpot" claim becomes 28.71.
+ * must not, or the "30 of every 100 bps funds the jackpot" claim becomes 29.7.
  *
  * Safety rails:
  *   - only `operator` may call creditPerpFee (settable by owner).
@@ -32,12 +32,12 @@ interface IJackpotSink {
  *   - Emits PerpFeeCredited on every call, including zero-fee, so "nothing was
  *     charged" is provable from logs.
  *
- * The router holds no funds between calls: USDG is pulled, swapped, and the HEIST
+ * The router holds no funds between calls: USDG is pulled, swapped, and the RAFFLE
  * goes straight into the JackpotRouter in the same transaction.
  */
 contract PerpsFeeRouter {
     IERC20 public immutable usdg;
-    IERC20 public immutable heist;
+    IERC20 public immutable raffle;
 
     address public weth;
     ISwapRouter public swapRouter;
@@ -104,7 +104,7 @@ contract PerpsFeeRouter {
     constructor(
         address _usdg,
         address _weth,
-        address _heist,
+        address _raffle,
         address _swapRouter,
         address _jackpotSink,
         address _owner,
@@ -115,7 +115,7 @@ contract PerpsFeeRouter {
         uint24 _dexPoolFee
     ) {
         require(_usdg != address(0), "PerpsFeeRouter: zero USDG");
-        require(_heist != address(0), "PerpsFeeRouter: zero HEIST");
+        require(_raffle != address(0), "PerpsFeeRouter: zero RAFFLE");
         require(_swapRouter != address(0), "PerpsFeeRouter: zero router");
         require(_jackpotSink != address(0), "PerpsFeeRouter: zero sink");
         require(_owner != address(0), "PerpsFeeRouter: zero owner");
@@ -125,7 +125,7 @@ contract PerpsFeeRouter {
         require(_dexPoolFee > 0, "PerpsFeeRouter: zero dex pool fee");
 
         usdg = IERC20(_usdg);
-        heist = IERC20(_heist);
+        raffle = IERC20(_raffle);
         weth = _weth;
         swapRouter = ISwapRouter(_swapRouter);
         jackpotSink = IJackpotSink(_jackpotSink);
@@ -168,14 +168,14 @@ contract PerpsFeeRouter {
         // Pull the USDG fee.
         require(usdg.transferFrom(payer, address(this), fee), "PerpsFeeRouter: USDG pull failed");
 
-        // Swap USDG -> WETH -> HEIST (Pons only pairs HEIST with WETH).
-        uint256 heistOut = _swap(fee);
-        require(heistOut > 0, "PerpsFeeRouter: zero HEIST out");
+        // Swap USDG -> WETH -> RAFFLE (Pons only pairs RAFFLE with WETH).
+        uint256 raffleOut = _swap(fee);
+        require(raffleOut > 0, "PerpsFeeRouter: zero RAFFLE out");
 
         // Inject skim-free. The JackpotRouter is the only door into the vault.
-        require(heist.approve(address(jackpotSink), 0), "PerpsFeeRouter: approve reset failed");
-        require(heist.approve(address(jackpotSink), heistOut), "PerpsFeeRouter: approve failed");
-        jackpotSink.injectJackpot(heistOut, bytes32("perps"));
+        require(raffle.approve(address(jackpotSink), 0), "PerpsFeeRouter: approve reset failed");
+        require(raffle.approve(address(jackpotSink), raffleOut), "PerpsFeeRouter: approve failed");
+        jackpotSink.injectJackpot(raffleOut, bytes32("perps"));
 
         epochNotional += notionalE6;
         emit PerpFeeCredited(payer, notionalE6, fee, bytes32("perps"));
@@ -199,7 +199,7 @@ contract PerpsFeeRouter {
         if (address(usdg) == weth) {
             ISwapRouter.ExactInputSingleParams memory p = ISwapRouter.ExactInputSingleParams({
                 tokenIn: address(usdg),
-                tokenOut: address(heist),
+                tokenOut: address(raffle),
                 fee: dexPoolFee,
                 recipient: address(this),
                 amountIn: amountIn,
@@ -209,7 +209,7 @@ contract PerpsFeeRouter {
             return swapRouter.exactInputSingle(p);
         }
 
-        bytes memory path = abi.encodePacked(address(usdg), stableHopFee, weth, dexPoolFee, address(heist));
+        bytes memory path = abi.encodePacked(address(usdg), stableHopFee, weth, dexPoolFee, address(raffle));
         return swapRouter.exactInput(
             ISwapRouter.ExactInputParams({
                 path: path,

@@ -44,16 +44,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Contracts not configured' }, { status: 400 });
     }
 
-    const [amount, claimed, expired] = (await (evmPublicClient as any).readContract({
+    const [amount, claimed, splitWith] = (await (evmPublicClient as any).readContract({
       address: RANSOME_GAME_ADDRESS,
       abi: RANSOME_GAME_ABI,
       functionName: 'claimableOf',
       args: [sessionId, deviceId, winType],
-    })) as [bigint, boolean, boolean];
+    })) as [bigint, boolean, number];
 
     if (amount === 0n) {
       return NextResponse.json(
-        { ok: false, error: expired ? 'No win reserved for this tier' : 'Nothing to claim' },
+        { ok: false, error: 'Nothing to claim' },
         { status: 404 }
       );
     }
@@ -65,8 +65,8 @@ export async function POST(request: Request) {
       winType,
       amount: amount.toString(),
       claimed,
-      expired,
-      claimable: !claimed && !expired,
+      splitWith: Number(splitWith),
+      claimable: !claimed,
       // The wallet — not this server — signs this. It carries no amount, so a
       // client cannot ask for more than the contract reserved, and the board is
       // the player's own commitment, so this server cannot invent a win.

@@ -5,37 +5,37 @@ import { parseEther, zeroHash, pad } from 'viem'
 
 const { viem } = await network.connect()
 
-// HEIST per 1 ETH in the stub pool.
+// RAFFLE per 1 ETH in the stub pool.
 const RATE = parseEther('1000')
 const THRESHOLD = parseEther('0.01')
 
 /**
  * Deploys the whole P0 stack fresh:
- *   HEIST (MockERC20) · WETH (MockWETH) · RansomeVault · JackpotRouter
+ *   RAFFLE (MockERC20) · WETH (MockWETH) · RansomeVault · JackpotRouter
  *   MockSwapRouter (pre-funded) · FeeCollector
  */
 async function deployAll() {
   const [owner, venue, stranger] = await viem.getWalletClients()
 
-  const heist = await viem.deployContract('MockERC20', ['HEIST', 'HEIST', 18])
+  const raffle = await viem.deployContract('MockERC20', ['RAFFLE', 'RAFFLE', 18])
   const weth = await viem.deployContract('MockWETH')
-  const vault = await viem.deployContract('RansomeVault', [heist.address, owner.account.address])
-  const jackpot = await viem.deployContract('JackpotRouter', [heist.address, vault.address])
+  const vault = await viem.deployContract('RansomeVault', [raffle.address, owner.account.address])
+  const jackpot = await viem.deployContract('JackpotRouter', [raffle.address, vault.address])
   await vault.write.setJackpotRouter([jackpot.address])
 
-  const router = await viem.deployContract('MockSwapRouter', [weth.address, heist.address, RATE])
-  await heist.write.mint([router.address, parseEther('1000000')])
+  const router = await viem.deployContract('MockSwapRouter', [weth.address, raffle.address, RATE])
+  await raffle.write.mint([router.address, parseEther('1000000')])
 
   const collector = await viem.deployContract('FeeCollector', [
     weth.address,
-    heist.address,
+    raffle.address,
     router.address,
     jackpot.address,
     10000,
     THRESHOLD,
   ])
 
-  return { owner, venue, stranger, heist, weth, vault, jackpot, router, collector }
+  return { owner, venue, stranger, raffle, weth, vault, jackpot, router, collector }
 }
 
 /** Gives `venue` WETH and lets the collector pull it. */
@@ -47,16 +47,16 @@ async function fundVenue(ctx, amount: bigint) {
 
 describe('RansomeVault — skim-free jackpot door', () => {
   it('credits 100% of an injection and takes no treasury cut', async () => {
-    const { vault, jackpot, heist, owner } = await deployAll()
+    const { vault, jackpot, raffle, owner } = await deployAll()
     const amount = parseEther('20')
 
-    await heist.write.mint([owner.account.address, amount])
-    await heist.write.approve([jackpot.address, amount])
+    await raffle.write.mint([owner.account.address, amount])
+    await raffle.write.approve([jackpot.address, amount])
     await jackpot.write.injectJackpot([amount, zeroHash])
 
     assert.equal(await vault.read.prizePoolReserve(), amount, 'prize reserve gets the full amount')
     assert.equal(await vault.read.treasuryReserve(), 0n, 'no 1% skim on jackpot inflows')
-    assert.equal(await heist.read.balanceOf([vault.address]), amount, 'tokens actually landed in the vault')
+    assert.equal(await raffle.read.balanceOf([vault.address]), amount, 'tokens actually landed in the vault')
   })
 
   it('rejects a credit from anyone but the router', async () => {
@@ -65,23 +65,23 @@ describe('RansomeVault — skim-free jackpot door', () => {
   })
 
   it('rejects a credit when no router is configured', async () => {
-    const { heist, owner } = await deployAll()
-    const fresh = await viem.deployContract('RansomeVault', [heist.address, owner.account.address])
+    const { raffle, owner } = await deployAll()
+    const fresh = await viem.deployContract('RansomeVault', [raffle.address, owner.account.address])
     await assert.rejects(fresh.write.creditJackpot([parseEther('1')], { account: owner.account }))
   })
 })
 
 describe('JackpotRouter', () => {
-  it('pulls HEIST from the caller and forwards it to the vault', async () => {
-    const { jackpot, vault, heist, stranger } = await deployAll()
+  it('pulls RAFFLE from the caller and forwards it to the vault', async () => {
+    const { jackpot, vault, raffle, stranger } = await deployAll()
     const amount = parseEther('5')
 
-    await heist.write.mint([stranger.account.address, amount])
-    await heist.write.approve([jackpot.address, amount], { account: stranger.account })
+    await raffle.write.mint([stranger.account.address, amount])
+    await raffle.write.approve([jackpot.address, amount], { account: stranger.account })
     await jackpot.write.injectJackpot([amount, pad('0x01', { size: 32 })], { account: stranger.account })
 
-    assert.equal(await heist.read.balanceOf([stranger.account.address]), 0n)
-    assert.equal(await heist.read.balanceOf([jackpot.address]), 0n, 'router holds nothing between calls')
+    assert.equal(await raffle.read.balanceOf([stranger.account.address]), 0n)
+    assert.equal(await raffle.read.balanceOf([jackpot.address]), 0n, 'router holds nothing between calls')
     assert.equal(await vault.read.prizePoolReserve(), amount)
   })
 
@@ -119,7 +119,7 @@ describe('FeeCollector', () => {
     await assert.rejects(ctx.collector.write.flush([0n]))
   })
 
-  it('flushes above the threshold: WETH -> HEIST -> prize reserve, pending reset', async () => {
+  it('flushes above the threshold: WETH -> RAFFLE -> prize reserve, pending reset', async () => {
     const ctx = await deployAll()
     await fundVenue(ctx, parseEther('0.02'))
     await ctx.collector.write.accrue([parseEther('0.02')], { account: ctx.venue.account })
@@ -128,17 +128,17 @@ describe('FeeCollector', () => {
 
     await ctx.collector.write.flush([0n])
 
-    // 0.02 ETH at 1000 HEIST/ETH
+    // 0.02 ETH at 1000 RAFFLE/ETH
     const expected = parseEther('20')
-    assert.equal(await ctx.vault.read.prizePoolReserve(), expected)
+    assert.equal(await ctx.vault.read.funnelReserve(), expected)
     assert.equal(await ctx.collector.read.pending(), 0n, 'ledger cleared')
-    assert.equal(await ctx.collector.read.totalFlushedHeist(), expected)
-    assert.equal(await ctx.heist.read.balanceOf([ctx.collector.address]), 0n, 'collector keeps no HEIST')
-    assert.equal(await ctx.heist.read.balanceOf([ctx.jackpot.address]), 0n, 'router keeps no HEIST')
-    assert.equal(await ctx.heist.read.balanceOf([ctx.vault.address]), expected)
+    assert.equal(await ctx.collector.read.totalFlushedRaffle(), expected)
+    assert.equal(await ctx.raffle.read.balanceOf([ctx.collector.address]), 0n, 'collector keeps no RAFFLE')
+    assert.equal(await ctx.raffle.read.balanceOf([ctx.jackpot.address]), 0n, 'router keeps no RAFFLE')
+    assert.equal(await ctx.raffle.read.balanceOf([ctx.vault.address]), expected)
   })
 
-  it('enforces the caller of flush as anyone, but respects minHeistOut', async () => {
+  it('enforces the caller of flush as anyone, but respects minRaffleOut', async () => {
     const ctx = await deployAll()
     await fundVenue(ctx, parseEther('0.02'))
     await ctx.collector.write.accrue([parseEther('0.02')], { account: ctx.venue.account })
@@ -154,7 +154,7 @@ describe('FeeCollector', () => {
     await ctx.collector.write.accrue([parseEther('0.02')], { account: ctx.venue.account })
 
     await ctx.collector.write.flush([0n], { account: ctx.stranger.account })
-    assert.equal(await ctx.vault.read.prizePoolReserve(), parseEther('20'))
+    assert.equal(await ctx.vault.read.funnelReserve(), parseEther('20'))
   })
 
   it('blocks flush while paused', async () => {

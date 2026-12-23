@@ -120,6 +120,9 @@ const lockUsd8dp = tokenPriceInUsd ? BigInt(process.env.LOCK_USD_8DP ?? '2500000
 const poolFee = Number(process.env.POOL_FEE ?? '10000')
 const stableHopFee = Number(process.env.STABLE_HOP_FEE ?? '100')
 const flushThreshold = parseEther(process.env.FLUSH_THRESHOLD_ETH ?? '0.01')
+// USD price of ETH (8 dp) used for the $0.25-per-vote liquidation sizing.
+// Optional: when unset the owner/kemaintainer sets it later with setEthPriceInUsd.
+const ethPriceInUsd = process.env.ETH_PRICE_USD_8DP ? BigInt(process.env.ETH_PRICE_USD_8DP) : undefined
 
 const deployLaunchpad = process.env.DEPLOY_LAUNCHPAD === '1'
 const poolManagerEnv = process.env.V4_POOL_MANAGER_ADDRESS?.trim() || ''
@@ -431,17 +434,46 @@ if (deployLaunchpad) {
     admin,
   ])
   const launchRouterAddress = await deploy('launchRouter', 'LaunchSwapRouter', [manager])
+  const funnelMarketAddress = await deploy('funnelMarket', 'FunnelMarket', [
+    gameAddress ?? admin,
+    token,
+    weth as Address,
+    swapRouter as Address,
+    poolFee,
+    jackpotRouterAddress,
+    manager,
+    graduatorAddress,
+    launchRouterAddress,
+  ])
   const factoryAddress = await deploy('launchFactory', 'LaunchFactory', [
     treasury,
     contracts.feeCollector,
     graduatorAddress,
+    funnelMarketAddress,
   ])
 
   const hook = await viem.getContractAt('LaunchFeeHook', hookAddress)
   const graduator = await viem.getContractAt('LaunchGraduator', graduatorAddress)
+  const funnelMarket = await viem.getContractAt('FunnelMarket', funnelMarketAddress)
   await wire('LaunchGraduator.factory', await graduator.read.factory(), factoryAddress, () =>
     graduator.write.setFactory([factoryAddress]),
   )
+  await wire('FunnelMarket.factory', await funnelMarket.read.factory(), factoryAddress, () =>
+    funnelMarket.write.setFactory([factoryAddress]),
+  )
+  if (game) {
+    await wire('RansomeGame.funnelMarket', await game.read.funnelMarket(), funnelMarketAddress, () =>
+      game.write.setFunnelMarket([funnelMarketAddress]),
+    )
+  }
+  await wire('FunnelMarket.authority', await funnelMarket.read.authority(), admin, () =>
+    funnelMarket.write.setAuthority([admin]),
+  )
+  if (ethPriceInUsd !== undefined) {
+    await wire('FunnelMarket.ethPriceInUsd', await funnelMarket.read.ethPriceInUsd(), ethPriceInUsd, () =>
+      funnelMarket.write.setEthPriceInUsd([ethPriceInUsd]),
+    )
+  }
 
   const registrarLocked = await hook.read.registrarLocked()
   const registrar = await hook.read.registrar()
@@ -481,12 +513,12 @@ if (gameAddress)
   push('XLockVault.priceSource', await lockVault.read.priceSource(), gameAddress)
 if (lockUsd8dp !== undefined)
   push('XLockVault.requiredLockUsd8dp', await lockVault.read.requiredLockUsd8dp(), lockUsd8dp)
-push('JackpotRouter.heist', await jackpotRouter.read.heist(), token)
+push('JackpotRouter.raffle', await jackpotRouter.read.raffle(), token)
 push('JackpotRouter.vault', await jackpotRouter.read.vault(), vaultAddress)
 if (contracts.perpsFeeRouter) {
   const perps = await viem.getContractAt('PerpsFeeRouter', contracts.perpsFeeRouter)
   push('PerpsFeeRouter.usdg', await perps.read.usdg(), usdg as Address)
-  push('PerpsFeeRouter.heist', await perps.read.heist(), token)
+  push('PerpsFeeRouter.raffle', await perps.read.raffle(), token)
   push('PerpsFeeRouter.jackpotSink', await perps.read.jackpotSink(), jackpotRouterAddress)
   push('PerpsFeeRouter.operator', await perps.read.operator(), perpsOperator || admin)
   push('PerpsFeeRouter.builderBps', await perps.read.builderBps(), perpsBuilderBps)
@@ -502,6 +534,15 @@ if (game) {
     push('RansomeGame.stableHopFee', await game.read.stableHopFee(), stableHopFee)
   }
   if (tokenPriceInUsd !== undefined) push('RansomeGame.tokenPriceInUsd', await game.read.tokenPriceInUsd(), tokenPriceInUsd)
+  if (contracts.funnelMarket) push('RansomeGame.funnelMarket', await game.read.funnelMarket(), contracts.funnelMarket)
+}
+if (contracts.funnelMarket) {
+  const funnelMarket = await viem.getContractAt('FunnelMarket', contracts.funnelMarket)
+  push('FunnelMarket.game', await funnelMarket.read.game(), gameAddress ?? admin)
+  if (contracts.launchFactory)
+    push('FunnelMarket.factory', await funnelMarket.read.factory(), contracts.launchFactory)
+  if (ethPriceInUsd !== undefined)
+    push('FunnelMarket.ethPriceInUsd', await funnelMarket.read.ethPriceInUsd(), ethPriceInUsd)
 }
 
 let failed = 0
@@ -565,7 +606,11 @@ const envLines = [
   usdt ? `NEXT_PUBLIC_USDT_ADDRESS=${usdt}` : '',
   usdc ? `NEXT_PUBLIC_USDC_ADDRESS=${usdc}` : '',
   `NEXT_PUBLIC_TREASURY_ADDRESS=${treasury}`,
+  // The keeper needs this; the UI does not. Printed here so the host gets it
+  // from the same block as every other address.
+  contracts.feeCollector ? `NEXT_PUBLIC_FEE_COLLECTOR_ADDRESS=${contracts.feeCollector}` : '',
   contracts.launchFactory ? `NEXT_PUBLIC_LAUNCH_FACTORY_ADDRESS=${contracts.launchFactory}` : '',
+  contracts.funnelMarket ? `NEXT_PUBLIC_FUNNEL_MARKET_ADDRESS=${contracts.funnelMarket}` : '',
   contracts.launchGraduator
     ? `NEXT_PUBLIC_LAUNCH_GRADUATOR_ADDRESS=${contracts.launchGraduator}`
     : '',

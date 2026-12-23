@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
-import '@solana/wallet-adapter-react-ui/styles.css'
-import { Providers } from './providers'
 
 export const metadata: Metadata = {
-  title: 'Ransome | SUI DApp',
-  description: 'Ransome — blockchain bingo/hacking game on SUI',
+  title: 'casino.fun — trade the coin, play the draw',
+  description:
+    'A launchpad where 0.30% of every trade funds a 59-draw raffle jackpot. One shell: the board, and the cabinet as a toggle.',
 }
 
 export const viewport: Viewport = {
@@ -24,11 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:wght@300;400;500&family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@400;500;700&family=Chakra+Petch:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
       </head>
-      <body>
-        <Providers>
-          {children}
-        </Providers>
-      </body>
+      <body>{children}</body>
     </html>
   )
 }

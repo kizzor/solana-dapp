@@ -151,7 +151,7 @@ export const TIER_LABELS: Record<number, string> = {
 
 /* ── the local ticket store ─────────────────────────────────────────────── */
 
-export type TicketRail = 'RAFFLE' | 'USDG';
+export type TicketRail = 'CASINO' | 'USDG';
 
 export type StoredTicket = {
   /** decimal string — device ids are per session, and a session id is a uint256 */
@@ -163,7 +163,7 @@ export type StoredTicket = {
   at: number;
 };
 
-const STORE_PREFIX = 'raffle.fun/tickets';
+const STORE_PREFIX = 'casino.fun/tickets';
 
 function storeKey(chainId: number, address: string): string {
   return `${STORE_PREFIX}/${chainId}/${address.toLowerCase()}`;

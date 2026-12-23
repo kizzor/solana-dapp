@@ -12,11 +12,15 @@ interface ILaunchGraduator {
     ) external payable returns (bytes32 poolId);
 }
 
+interface IFunnelCoinSink {
+    function creditCoin(address token, uint256 amount, bytes32 source) external;
+}
+
 /**
  * @title LaunchCurve
  * @notice Pre-graduation constant-product curve for one launched coin, quoted
  *         in native ETH, with the ratified 1.00% trade fee split taken IN the
- *         trade (§6.12.3): 70 bps creator · 29 bps jackpot · 1 bp treasury.
+ *         trade (§6.12.3): 70 bps creator · 30 bps funnel.
  *
  * Ported from the only portable part of the pump.fun archive (§2.6,
  * `programs/pump-amm/src/curve/constant_product.rs`):
@@ -30,7 +34,7 @@ interface ILaunchGraduator {
  *  1. **The fee is in the quote asset, never in the coin.** A fee paid in the
  *     launched coin can only be monetised by selling that coin, i.e. by dumping
  *     on the people who just bought it (§2.5, §6.5).
- *  2. **The 29 bps leaves for `FeeCollector` on every trade.** Plain ETH is
+ *  2. **The 30 bps leaves for `FeeCollector` on every trade.** Plain ETH is
  *     sent to the collector's `receive()`, which wraps it to WETH and adds it
  *     to `pending`; `flush()` is the only thing that swaps it into the jackpot
  *     token. The curve never holds the jackpot slice between trades.
@@ -47,18 +51,21 @@ contract LaunchCurve {
     address public immutable creator;
     /// @notice Receives the creator's 70 bps. Fixed at launch, never changed.
     address public immutable creatorFeeRecipient;
-    address public immutable treasury;
     address public immutable feeCollector;
+    /// @notice Funnel market that holds the launched coin slice of every trade fee.
+    address public immutable funnelMarket;
     address public immutable factory;
     address public immutable graduator;
 
     uint256 public constant BPS_DENOMINATOR = 10_000;
     uint256 public constant TOTAL_FEE_BPS = 100;   // 1.00% of the trade
-    // The split is of the FEE, not of the trade: 70% / 29% / 1% of 100 bps
-    // gives 70 / 29 / 1 bps of trade volume. Treasury is the remainder so the
-    // three buckets always sum to the fee exactly.
+    // The split is of the FEE, not of the trade: 70% / 30% of 100 bps gives
+    // 70 / 30 bps of trade volume. The funnel takes the remainder so the two
+    // buckets always sum to the fee exactly. There is NO treasury slice here:
+    // the protocol's only take on a launch is the flat `LAUNCH_FEE` that
+    // LaunchFactory forwards at creation time.
     uint256 public constant CREATOR_SHARE_BPS = 7_000; // 70% of the fee
-    uint256 public constant JACKPOT_SHARE_BPS = 2_900; // 29% of the fee
+    uint256 public constant JACKPOT_SHARE_BPS = 3_000; // 30% of the fee -> funnel
     uint256 public constant TOTAL_SUPPLY = 1_000_000_000 * 1e18;
 
     /// @dev Starting FDV = virtual ETH reserve = 1 ETH. Kept as a constant so
@@ -84,8 +91,7 @@ contract LaunchCurve {
     uint256 public realEthReserve;
 
     uint256 public creatorFees;
-    uint256 public treasuryFees;
-    uint256 public jackpotFees;      // cumulative, already forwarded
+    uint256 public jackpotFees;      // cumulative, already forwarded to the funnel
     uint256 public totalVolumeEth;
     uint32 public holderCount;
 
@@ -114,7 +120,6 @@ contract LaunchCurve {
         uint256 ethOut
     );
     event CreatorFeesClaimed(address indexed recipient, uint256 amount);
-    event TreasuryFeesClaimed(address indexed recipient, uint256 amount);
     event GraduationReady(uint256 realEthReserve, uint256 tokensRemaining);
     event Graduated(address indexed graduator, bytes32 indexed poolId, uint256 ethIn, uint256 tokensIn);
 
@@ -138,24 +143,24 @@ contract LaunchCurve {
         address _token,
         address _creator,
         address _creatorFeeRecipient,
-        address _treasury,
         address _feeCollector,
+        address _funnelMarket,
         address _factory,
         address _graduator
     ) {
         require(_token != address(0), "LaunchCurve: zero token");
         require(_creator != address(0), "LaunchCurve: zero creator");
         require(_creatorFeeRecipient != address(0), "LaunchCurve: zero recipient");
-        require(_treasury != address(0), "LaunchCurve: zero treasury");
         require(_feeCollector != address(0), "LaunchCurve: zero collector");
+        require(_funnelMarket != address(0), "LaunchCurve: zero funnel market");
         require(_factory != address(0), "LaunchCurve: zero factory");
         require(_graduator != address(0), "LaunchCurve: zero graduator");
 
         token = IERC20(_token);
         creator = _creator;
         creatorFeeRecipient = _creatorFeeRecipient;
-        treasury = _treasury;
         feeCollector = _feeCollector;
+        funnelMarket = _funnelMarket;
         factory = _factory;
         graduator = _graduator;
 
@@ -186,13 +191,17 @@ contract LaunchCurve {
         }
 
         uint256 fee = _ceilDiv(msg.value * feeBps, BPS_DENOMINATOR);
-        uint256 netEth = msg.value - fee;
-        tokensOut = _tokensForEth(netEth);
+        uint256 creatorCut = (fee * CREATOR_SHARE_BPS) / BPS_DENOMINATOR;
+        uint256 funnelCut = fee - creatorCut;
+        uint256 netEth = msg.value - creatorCut;
+        uint256 totalTokens = _tokensForEth(netEth);
+        uint256 funnelTokens = netEth == 0 ? 0 : (totalTokens * funnelCut) / netEth;
+        tokensOut = totalTokens - funnelTokens;
         require(tokensOut > 0, "LaunchCurve: zero tokens");
         require(tokensOut >= minTokensOut, "LaunchCurve: slippage");
 
         _enforceProtection(msg.sender, tokensOut);
-        _settleBuy(msg.sender, msg.value, fee, netEth, tokensOut);
+        _settleBuy(msg.sender, msg.value, creatorCut, funnelCut, netEth, totalTokens, funnelTokens, tokensOut);
     }
 
     /**
@@ -210,27 +219,34 @@ contract LaunchCurve {
         require(!readyToGraduate, "LaunchCurve: curve complete");
 
         uint256 fee = _ceilDiv(msg.value * TOTAL_FEE_BPS, BPS_DENOMINATOR);
-        uint256 netEth = msg.value - fee;
-        tokensOut = _tokensForEth(netEth);
+        uint256 creatorCut = (fee * CREATOR_SHARE_BPS) / BPS_DENOMINATOR;
+        uint256 funnelCut = fee - creatorCut;
+        uint256 netEth = msg.value - creatorCut;
+        uint256 totalTokens = _tokensForEth(netEth);
+        uint256 funnelTokens = netEth == 0 ? 0 : (totalTokens * funnelCut) / netEth;
+        tokensOut = totalTokens - funnelTokens;
         require(tokensOut > 0, "LaunchCurve: zero tokens");
         require(tokensOut >= minTokensOut, "LaunchCurve: slippage");
 
-        _settleBuy(buyer, msg.value, fee, netEth, tokensOut);
+        _settleBuy(buyer, msg.value, creatorCut, funnelCut, netEth, totalTokens, funnelTokens, tokensOut);
     }
 
     function _settleBuy(
         address buyer,
         uint256 grossEth,
-        uint256 fee,
+        uint256 creatorCut,
+        uint256 funnelCut,
         uint256 netEth,
+        uint256 totalTokens,
+        uint256 funnelTokens,
         uint256 tokensOut
     ) internal {
-        require(tokensOut <= token.balanceOf(address(this)), "LaunchCurve: sold out");
+        require(totalTokens <= token.balanceOf(address(this)), "LaunchCurve: sold out");
 
-        _splitFee(fee);
+        _splitFee(creatorCut, funnelCut, funnelTokens, bytes32("curve-buy"));
 
         virtualEthReserve += netEth;
-        virtualTokenReserve -= tokensOut;
+        virtualTokenReserve -= totalTokens;
         realEthReserve += netEth;
         totalVolumeEth += grossEth;
 
@@ -246,7 +262,7 @@ contract LaunchCurve {
             emit GraduationReady(realEthReserve, token.balanceOf(address(this)));
         }
 
-        emit Bought(buyer, grossEth, fee, tokensOut, realEthReserve);
+        emit Bought(buyer, grossEth, creatorCut + funnelCut, tokensOut, realEthReserve);
     }
 
     /**
@@ -266,20 +282,29 @@ contract LaunchCurve {
         require(grossEth <= realEthReserve, "LaunchCurve: insufficient curve ETH");
 
         uint256 fee = _ceilDiv(grossEth * TOTAL_FEE_BPS, BPS_DENOMINATOR);
-        ethOut = grossEth - fee;
+        uint256 funnelCut = (fee * JACKPOT_SHARE_BPS) / BPS_DENOMINATOR;
+        uint256 creatorCutOnGross = fee - funnelCut;
+        uint256 funnelTokens = (tokenAmount * funnelCut) / grossEth;
+        if (funnelTokens > tokenAmount) funnelTokens = tokenAmount;
+        uint256 soldTokens = tokenAmount - funnelTokens;
+        uint256 grossSold = _ethForTokens(soldTokens);
+        require(grossSold > 0, "LaunchCurve: zero ETH out");
+        require(grossSold <= realEthReserve, "LaunchCurve: insufficient curve ETH");
+        uint256 creatorCut = (grossSold * creatorCutOnGross) / grossEth;
+        ethOut = grossSold - creatorCut;
         require(ethOut >= minEthOut, "LaunchCurve: slippage");
-
-        _splitFee(fee);
-
-        virtualEthReserve -= grossEth;
-        virtualTokenReserve += tokenAmount;
-        realEthReserve -= grossEth;
-        totalVolumeEth += grossEth;
 
         require(
             token.transferFrom(msg.sender, address(this), tokenAmount),
             "LaunchCurve: token transfer failed"
         );
+
+        _splitFee(creatorCut, funnelCut, funnelTokens, bytes32("curve-sell"));
+
+        virtualEthReserve -= grossSold;
+        virtualTokenReserve += soldTokens;
+        realEthReserve -= grossSold;
+        totalVolumeEth += grossEth;
 
         (bool ok, ) = msg.sender.call{value: ethOut}("");
         require(ok, "LaunchCurve: ETH transfer failed");
@@ -293,12 +318,22 @@ contract LaunchCurve {
      * @notice Migrate the finished curve into its Uniswap v4 pool.
      * @dev Permissionless once the 4.2 ETH ceiling is reached: the destination
      *      is fixed at construction, so there is nothing for a caller to choose.
-     *      The curve's accrued creator/treasury fees stay here and remain
+     *      The curve's accrued creator fees stay here and remain
      *      claimable; only the `realEthReserve` backing the market moves.
      */
     function graduate() external nonReentrant returns (bytes32 poolId) {
         require(readyToGraduate, "LaunchCurve: not ready");
         require(!graduated, "LaunchCurve: already graduated");
+
+        // Lock 10,000,000 tokens of this coin into the funnel market at
+        // graduation: only graduated coins can be voted for jackpot funding, and
+        // the funnel keeps this base amount to vote on.
+        uint256 lockAmount = 10_000_000 * 1e18;
+        uint256 balanceBeforeLock = token.balanceOf(address(this));
+        require(balanceBeforeLock >= lockAmount, "LaunchCurve: insufficient tokens to lock");
+        require(token.approve(funnelMarket, 0), "LaunchCurve: approve reset failed");
+        require(token.approve(funnelMarket, lockAmount), "LaunchCurve: approve failed");
+        IFunnelCoinSink(funnelMarket).creditCoin(address(token), lockAmount, bytes32("graduation-lock"));
 
         uint256 eth = realEthReserve;
         uint256 tokens = token.balanceOf(address(this));
@@ -322,24 +357,24 @@ contract LaunchCurve {
 
     /* ---------------- Fees ---------------- */
 
-    /// @dev creator / jackpot floored, treasury takes the remainder. The three
-    ///      always sum to `fee`, so no wei is invented or lost.
-    function _splitFee(uint256 fee) internal {
-        if (fee == 0) return;
+    /// @dev creator floored, the funnel takes the remainder. The two always sum
+    ///      to `fee`, so no wei is invented or lost.
+    function _splitFee(
+        uint256 creatorCut,
+        uint256 funnelCut,
+        uint256 funnelTokens,
+        bytes32 source
+    ) internal {
+        if (creatorCut > 0) creatorFees += creatorCut;
+        // jackpotFees stays an ETH-value ledger of the 30 bps funnel slice.
+        if (funnelCut > 0) jackpotFees += funnelCut;
 
-        uint256 creatorCut = (fee * CREATOR_SHARE_BPS) / BPS_DENOMINATOR;
-        uint256 jackpotCut = (fee * JACKPOT_SHARE_BPS) / BPS_DENOMINATOR;
-        uint256 treasuryCut = fee - creatorCut - jackpotCut;
-
-        creatorFees += creatorCut;
-        treasuryFees += treasuryCut;
-        jackpotFees += jackpotCut;
-
-        if (jackpotCut > 0) {
-            // FeeCollector.receive() wraps this to WETH and adds it to `pending`.
-            // It is the only path the 29 bps takes; the curve never keeps it.
-            (bool ok, ) = feeCollector.call{value: jackpotCut}("");
-            require(ok, "LaunchCurve: jackpot accrual failed");
+        if (funnelTokens > 0) {
+            // The funnel slice is paid in the launched coin and held by the
+            // funnel market; it is never converted to WETH here.
+            require(token.approve(funnelMarket, 0), "LaunchCurve: approve reset failed");
+            require(token.approve(funnelMarket, funnelTokens), "LaunchCurve: approve failed");
+            IFunnelCoinSink(funnelMarket).creditCoin(address(token), funnelTokens, source);
         }
     }
 
@@ -352,17 +387,6 @@ contract LaunchCurve {
         (bool ok, ) = creatorFeeRecipient.call{value: amount}("");
         require(ok, "LaunchCurve: claim failed");
         emit CreatorFeesClaimed(creatorFeeRecipient, amount);
-    }
-
-    function claimTreasuryFees() external nonReentrant returns (uint256 amount) {
-        require(msg.sender == treasury, "LaunchCurve: not treasury");
-        amount = treasuryFees;
-        require(amount > 0, "LaunchCurve: nothing to claim");
-        treasuryFees = 0;
-
-        (bool ok, ) = treasury.call{value: amount}("");
-        require(ok, "LaunchCurve: claim failed");
-        emit TreasuryFeesClaimed(treasury, amount);
     }
 
     /* ---------------- Launch protection ---------------- */
@@ -412,14 +436,27 @@ contract LaunchCurve {
     /// @notice Quote a buy at the normal 1% fee (the creation block is not quotable).
     function quoteBuy(uint256 ethIn) external view returns (uint256 tokensOut, uint256 fee) {
         fee = _ceilDiv(ethIn * TOTAL_FEE_BPS, BPS_DENOMINATOR);
-        tokensOut = _tokensForEth(ethIn - fee);
+        uint256 creatorCut = (fee * CREATOR_SHARE_BPS) / BPS_DENOMINATOR;
+        uint256 funnelCut = fee - creatorCut;
+        uint256 netEth = ethIn - creatorCut;
+        if (netEth == 0) return (0, fee);
+        uint256 totalTokens = _tokensForEth(netEth);
+        uint256 funnelTokens = (totalTokens * funnelCut) / netEth;
+        tokensOut = totalTokens - funnelTokens;
     }
 
     /// @notice Quote a sell at the normal 1% fee.
     function quoteSell(uint256 tokensIn) external view returns (uint256 ethOut, uint256 fee) {
         uint256 gross = _ethForTokens(tokensIn);
+        if (gross == 0) return (0, 0);
         fee = _ceilDiv(gross * TOTAL_FEE_BPS, BPS_DENOMINATOR);
-        ethOut = gross - fee;
+        uint256 funnelCut = (fee * JACKPOT_SHARE_BPS) / BPS_DENOMINATOR;
+        uint256 funnelTokens = (tokensIn * funnelCut) / gross;
+        if (funnelTokens > tokensIn) funnelTokens = tokensIn;
+        uint256 grossSold = _ethForTokens(tokensIn - funnelTokens);
+        uint256 creatorCutOnGross = fee - funnelCut;
+        uint256 creatorCut = (grossSold * creatorCutOnGross) / gross;
+        ethOut = grossSold - creatorCut;
     }
 
     function graduationProgressBps() external view returns (uint256) {

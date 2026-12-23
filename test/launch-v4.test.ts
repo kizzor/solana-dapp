@@ -15,7 +15,7 @@ const { viem } = await network.connect()
 
 const BPS = 10_000n
 const CREATOR_SHARE_BPS = 7_000n
-const JACKPOT_SHARE_BPS = 2_000n
+const JACKPOT_SHARE_BPS = 3_000n
 const HOOK_FLAGS = 0xccn // beforeSwap | afterSwap | both return-delta flags
 const FLAG_MASK = 0x3fffn
 
@@ -79,6 +79,7 @@ async function deployV4() {
     owner.account.address,
   ])
   const router = await viem.deployContract('LaunchSwapRouter', [poolManager])
+  const exactOut = await viem.deployContract('ExactOutSwapHarness', [poolManager])
 
   // The fee stack the hook pays into.
   const raffle = await viem.deployContract('MockERC20', ['RAFFLE', 'RAFFLE', 18])
@@ -97,12 +98,25 @@ async function deployV4() {
     parseEther('0.001'),
   ])
 
+  const funnel = await viem.deployContract('FunnelMarket', [
+    owner.account.address, // game placeholder (no voting in this suite)
+    raffle.address,
+    weth.address,
+    swapRouter.address,
+    10000,
+    jackpot.address,
+    poolManager,
+    graduator.address,
+    router.address,
+  ])
   const factory = await viem.deployContract('LaunchFactory', [
     owner.account.address,
     collector.address,
     graduator.address,
+    funnel.address,
   ])
   await graduator.write.setFactory([factory.address])
+  await funnel.write.setFactory([factory.address])
   await hook.write.setRegistrar([graduator.address])
   await hook.write.lockRegistrar()
 
@@ -115,12 +129,14 @@ async function deployV4() {
     hook,
     graduator,
     router,
+    exactOut,
     factory,
     raffle,
     weth,
     vault,
     jackpot,
     collector,
+    funnel,
   }
 }
 
@@ -178,7 +194,7 @@ describe('R2 — graduation into a Uniswap v4 pool', () => {
     assert.ok(expectedSeed - seeded <= 1_000_000_000n, 'seeds the value-matched amount')
 
     const locked = await ctx.graduator.read.lockedTokens([coin.token])
-    assert.equal(locked, tokensAtCeiling - seeded, 'the unpaired remainder is locked forever')
+    assert.equal(locked, tokensAtCeiling - parseEther('10000000') - seeded, 'the unpaired remainder is locked forever')
     assert.ok(locked > 0n)
     assert.equal(await token.read.balanceOf([ctx.graduator.address]), locked)
 
@@ -197,7 +213,7 @@ describe('R2 — graduation into a Uniswap v4 pool', () => {
     )
   })
 
-  it('takes 1% in ETH on a pool buy and splits it 70 / 20 / 10', async () => {
+  it('takes the creator slice in ETH and the funnel slice in the coin on a pool buy', async () => {
     const ctx = await deployV4()
     const { coin, curve, token } = await graduatingCoin(ctx)
     await curve.write.graduate()
@@ -208,7 +224,7 @@ describe('R2 — graduation into a Uniswap v4 pool', () => {
 
     const pendingBefore = await ctx.collector.read.pending()
     const creatorBefore = await ctx.hook.read.creatorFees([poolId])
-    const treasuryBefore = await ctx.hook.read.treasuryFees([poolId])
+    const funnelBefore = await ctx.funnel.read.coinReserve([coin.token])
     const tokensBefore = await token.read.balanceOf([ctx.carol.account.address])
 
     const ethIn = parseEther('0.1')
@@ -219,15 +235,21 @@ describe('R2 — graduation into a Uniswap v4 pool', () => {
 
     const fee = (ethIn * 100n - 1n) / BPS + 1n
     const creatorCut = (fee * CREATOR_SHARE_BPS) / BPS
-    const jackpotCut = (fee * JACKPOT_SHARE_BPS) / BPS
-    const treasuryCut = fee - creatorCut - jackpotCut
 
     assert.equal((await ctx.hook.read.creatorFees([poolId])) - creatorBefore, creatorCut)
-    assert.equal((await ctx.hook.read.treasuryFees([poolId])) - treasuryBefore, treasuryCut)
-    assert.equal((await ctx.collector.read.pending()) - pendingBefore, jackpotCut)
+    assert.equal((await ctx.collector.read.pending()) - pendingBefore, 0n, 'no WETH fee any more')
 
     const tokensOut = (await token.read.balanceOf([ctx.carol.account.address])) - tokensBefore
     assert.ok(tokensOut > 0n, 'the buyer received coins')
+    const funnelDelta = (await ctx.funnel.read.coinReserve([coin.token])) - funnelBefore
+    assert.ok(funnelDelta > 0n, 'the funnel slice lands in the created coin')
+    // Funnel coin share is the 30 bps slice, valued in the coin at the swap price.
+    const funnelCut = fee - creatorCut
+    const expected = (tokensOut * funnelCut) / (ethIn - fee)
+    assert.ok(
+      funnelDelta >= expected - 1000n && funnelDelta <= expected + 1000n,
+      `funnel coin ${funnelDelta} ~= ${expected}`,
+    )
 
     // The creator slice is claimable from the hook, not pushed blindly.
     const publicClient = await viem.getPublicClient()
@@ -239,7 +261,7 @@ describe('R2 — graduation into a Uniswap v4 pool', () => {
     assert.equal(creatorEthAfter - creatorEthBefore + gas, creatorCut, 'creator claims the 70% slice')
   })
 
-  it('takes the fee on the ETH leg of a pool sell and never in the coin', async () => {
+  it('takes the funnel slice in the coin and the creator slice in ETH on a pool sell', async () => {
     const ctx = await deployV4()
     const { coin, curve, token } = await graduatingCoin(ctx)
     await curve.write.graduate()
@@ -252,8 +274,8 @@ describe('R2 — graduation into a Uniswap v4 pool', () => {
     await token.write.approve([ctx.router.address, amountIn], { account: ctx.bob.account })
 
     const creatorBefore = await ctx.hook.read.creatorFees([poolId])
-    const treasuryBefore = await ctx.hook.read.treasuryFees([poolId])
     const pendingBefore = await ctx.collector.read.pending()
+    const funnelBefore = await ctx.funnel.read.coinReserve([coin.token])
     const bobTokensBefore = await token.read.balanceOf([ctx.bob.account.address])
 
     const hash = await ctx.router.write.sell(
@@ -284,15 +306,125 @@ describe('R2 — graduation into a Uniswap v4 pool', () => {
     )
 
     const creatorDelta = (await ctx.hook.read.creatorFees([poolId])) - creatorBefore
-    const treasuryDelta = (await ctx.hook.read.treasuryFees([poolId])) - treasuryBefore
-    const jackpotDelta = (await ctx.collector.read.pending()) - pendingBefore
+    const funnelDelta = (await ctx.funnel.read.coinReserve([coin.token])) - funnelBefore
+    const pendingDelta = (await ctx.collector.read.pending()) - pendingBefore
 
-    // Reconstruct the fee from the net ETH out: net = gross - ceil(gross * 1%).
-    const gross = (ethOut * BPS) / (BPS - 100n)
-    const fee = (gross * 100n - 1n) / BPS + 1n
-    assert.ok(creatorDelta > 0n && jackpotDelta > 0n && treasuryDelta > 0n)
-    assert.equal(creatorDelta, (fee * CREATOR_SHARE_BPS) / BPS)
-    assert.equal(jackpotDelta, (fee * JACKPOT_SHARE_BPS) / BPS)
-    assert.equal(creatorDelta + jackpotDelta + treasuryDelta, fee, 'the three buckets sum to the fee')
+    const feeOnCoin = (amountIn * 100n - 1n) / BPS + 1n
+    const funnelCut = (feeOnCoin * JACKPOT_SHARE_BPS) / BPS
+    assert.equal(funnelDelta, funnelCut, 'funnel takes 30% of the fee in the coin')
+    assert.ok(creatorDelta > 0n, 'creator gets the ETH slice')
+    assert.equal(pendingDelta, 0n, 'no WETH fee any more')
+  })
+
+  it('takes the 1% fee in ETH on an exact-output buy and gives the buyer the exact coin amount', async () => {
+    const ctx = await deployV4()
+    const { coin, curve, token } = await graduatingCoin(ctx)
+    await curve.write.graduate()
+
+    const g: any = await ctx.graduator.read.graduationOf([coin.token])
+    const poolId = g.poolId ?? g[0]
+    const key = asKey(await ctx.graduator.read.poolKeyOf([coin.token]))
+
+    const tokensOut = parseEther('100000')
+    const maxEthIn = parseEther('0.5')
+    const creatorBefore = await ctx.hook.read.creatorFees([poolId])
+    const pendingBefore = await ctx.collector.read.pending()
+    const funnelBefore = await ctx.funnel.read.coinReserve([coin.token])
+    const carolTokensBefore = await token.read.balanceOf([ctx.carol.account.address])
+
+    const hash = await ctx.exactOut.write.buyExactOut(
+      [key, tokensOut, maxEthIn, ctx.carol.account.address],
+      { account: ctx.carol.account, value: maxEthIn },
+    )
+    const receipt = await viem.getPublicClient().then((c) => c.getTransactionReceipt({ hash }))
+    const bought = receipt.logs
+      .filter((l) => l.address.toLowerCase() === ctx.exactOut.address.toLowerCase())
+      .map((l) => {
+        try {
+          return decodeEventLog({ abi: ctx.exactOut.abi as any, data: l.data, topics: l.topics })
+        } catch {
+          return null
+        }
+      })
+      .find((e) => e?.eventName === 'BoughtExactOut') as any
+    assert.ok(bought, 'BoughtExactOut event emitted')
+
+    assert.equal(
+      (await token.read.balanceOf([ctx.carol.account.address])) - carolTokensBefore,
+      tokensOut,
+      'buyer receives exactly the requested coin amount',
+    )
+
+    const creatorDelta = (await ctx.hook.read.creatorFees([poolId])) - creatorBefore
+    const pendingDelta = (await ctx.collector.read.pending()) - pendingBefore
+    const fee = creatorDelta + pendingDelta
+    const ethPaid = bought.args.ethPaid as bigint
+    assert.ok(ethPaid > 0n, 'buyer paid ETH')
+    assert.ok(fee > 0n, 'an exact-output buy pays the 1% trade fee')
+    const ethIn = ethPaid - fee
+    const expectedFee = ((ethIn * 100n - 1n) / BPS) + 1n
+    assert.equal(fee, expectedFee, 'fee = 1% of the ETH that entered the swap')
+    assert.equal(creatorDelta, (fee * CREATOR_SHARE_BPS) / BPS, 'creator gets 70% of the fee')
+    assert.equal(pendingDelta, fee - creatorDelta, 'funnel gets the other 30% of the fee')
+    // The legacy exact-output path takes the whole fee in ETH, not in the coin.
+    assert.equal(await ctx.funnel.read.coinReserve([coin.token]), funnelBefore, 'no coin funnel slice')
+  })
+
+  it('takes the 1% fee in ETH on an exact-output sell', async () => {
+    const ctx = await deployV4()
+    const { coin, curve, token } = await graduatingCoin(ctx)
+    await curve.write.graduate()
+
+    const g: any = await ctx.graduator.read.graduationOf([coin.token])
+    const poolId = g.poolId ?? g[0]
+    const key = asKey(await ctx.graduator.read.poolKeyOf([coin.token]))
+
+    const ethOut = parseEther('0.05')
+    const maxTokensIn = parseEther('10000000')
+    await token.write.approve([ctx.exactOut.address, maxTokensIn], { account: ctx.bob.account })
+
+    const creatorBefore = await ctx.hook.read.creatorFees([poolId])
+    const pendingBefore = await ctx.collector.read.pending()
+    const funnelBefore = await ctx.funnel.read.coinReserve([coin.token])
+    const bobTokensBefore = await token.read.balanceOf([ctx.bob.account.address])
+    const publicClient = await viem.getPublicClient()
+    const bobEthBefore = await publicClient.getBalance({ address: ctx.bob.account.address })
+
+    const hash = await ctx.exactOut.write.sellExactOut(
+      [key, ethOut, maxTokensIn, ctx.bob.account.address],
+      { account: ctx.bob.account },
+    )
+    const receipt = await publicClient.getTransactionReceipt({ hash })
+    const sold = receipt.logs
+      .filter((l) => l.address.toLowerCase() === ctx.exactOut.address.toLowerCase())
+      .map((l) => {
+        try {
+          return decodeEventLog({ abi: ctx.exactOut.abi as any, data: l.data, topics: l.topics })
+        } catch {
+          return null
+        }
+      })
+      .find((e) => e?.eventName === 'SoldExactOut') as any
+    assert.ok(sold, 'SoldExactOut event emitted')
+
+    const gas = receipt.gasUsed * receipt.effectiveGasPrice
+    const bobEthAfter = await publicClient.getBalance({ address: ctx.bob.account.address })
+    assert.equal(bobEthAfter - bobEthBefore + gas, ethOut, 'seller receives exactly the requested ETH')
+
+    const tokensIn = sold.args.tokensIn as bigint
+    assert.ok(tokensIn > 0n && tokensIn <= maxTokensIn, 'seller paid coins for the exact ETH out')
+    assert.equal(
+      (await token.read.balanceOf([ctx.bob.account.address])),
+      bobTokensBefore - tokensIn,
+      'coins left the seller',
+    )
+
+    const fee = ((ethOut * 100n - 1n) / BPS) + 1n
+    const creatorDelta = (await ctx.hook.read.creatorFees([poolId])) - creatorBefore
+    const pendingDelta = (await ctx.collector.read.pending()) - pendingBefore
+    assert.equal(creatorDelta, (fee * CREATOR_SHARE_BPS) / BPS, 'creator gets 70% of the fee')
+    assert.equal(pendingDelta, fee - creatorDelta, 'funnel gets the other 30% of the fee')
+    // The legacy exact-output path takes the whole fee in ETH, not in the coin.
+    assert.equal(await ctx.funnel.read.coinReserve([coin.token]), funnelBefore, 'no coin funnel slice')
   })
 })

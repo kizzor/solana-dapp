@@ -21,21 +21,21 @@ const CARD = [
 async function stack() {
   const [owner, player, stranger] = await viem.getWalletClients()
 
-  const heist = await viem.deployContract('MockERC20', ['RAFFLE', 'RAFFLE', 18])
+  const raffle = await viem.deployContract('MockERC20', ['RAFFLE', 'RAFFLE', 18])
   const usdg = await viem.deployContract('MockERC20', ['USDG', 'USDG', 6])
   const weth = await viem.deployContract('MockWETH')
 
   const router = await viem.deployContract('MockSwapRouter', [
     weth.address,
-    heist.address,
+    raffle.address,
     parseEther('1000'), // 1,000 RAFFLE per WETH
   ])
-  await heist.write.mint([router.address, parseEther('100000')])
+  await raffle.write.mint([router.address, parseEther('100000')])
 
-  const lockVault = await viem.deployContract('XLockVault', [heist.address, parseEther('1000')])
-  const vault = await viem.deployContract('RansomeVault', [heist.address, owner.account.address])
+  const lockVault = await viem.deployContract('XLockVault', [raffle.address, parseEther('1000')])
+  const vault = await viem.deployContract('RansomeVault', [raffle.address, owner.account.address])
   const game = await viem.deployContract('RansomeGame', [
-    heist.address,
+    raffle.address,
     usdg.address,
     zeroAddress, // USDT: optional rail, not deployed yet
     zeroAddress, // USDC: optional rail, not deployed yet
@@ -46,11 +46,11 @@ async function stack() {
   ])
 
   await vault.write.setGameContract([game.address])
-  await heist.write.mint([player.account.address, parseEther('1')])
+  await raffle.write.mint([player.account.address, parseEther('1')])
   await usdg.write.mint([player.account.address, parseUnits('10', 6)])
   await usdg.write.approve([game.address, parseUnits('10', 6)], { account: player.account })
 
-  return { owner, player, stranger, heist, usdg, weth, router, lockVault, vault, game }
+  return { owner, player, stranger, raffle, usdg, weth, router, lockVault, vault, game }
 }
 
 describe('RansomeGame — stablecoin two-hop route (USDG → WETH → RAFFLE)', () => {
@@ -77,17 +77,17 @@ describe('RansomeGame — stablecoin two-hop route (USDG → WETH → RAFFLE)', 
     assert.equal(await usdg.read.balanceOf([player.account.address]), parseUnits('9.5', 6), 'exactly $0.50 was taken')
   })
 
-  it('routes the discounted ticket too — the lock path and the route path compose', async () => {
-    const { game, usdg, weth, heist, lockVault, player } = await stack()
+  it('charges the flat $0.50 even with 1,000 RAFFLE locked — the lock is not a price tier', async () => {
+    const { game, usdg, weth, raffle, lockVault, player } = await stack()
     await game.write.setWeth([weth.address])
 
-    await heist.write.mint([player.account.address, parseEther('1000')])
-    await heist.write.approve([lockVault.address, parseEther('1000')], { account: player.account })
+    await raffle.write.mint([player.account.address, parseEther('1000')])
+    await raffle.write.approve([lockVault.address, parseEther('1000')], { account: player.account })
     await lockVault.write.lock([parseEther('1000')], { account: player.account })
     assert.equal(await lockVault.read.isDiscountEligible([player.account.address]), true)
 
     await game.write.mintWithStablecoin([usdg.address, 1, [CARD], 0n], { account: player.account })
-    assert.equal(await usdg.read.balanceOf([player.account.address]), parseUnits('9.75', 6), '$0.25 with the lock')
+    assert.equal(await usdg.read.balanceOf([player.account.address]), parseUnits('9.5', 6), 'still $0.50 with the lock')
   })
 
   it('zero address is never a payment rail, even before the optional tokens are set', async () => {

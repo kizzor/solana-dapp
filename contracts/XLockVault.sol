@@ -6,17 +6,23 @@ import "./interfaces/IRansomeVault.sol";
 
 interface IJackpotSink {
     function injectJackpot(uint256 amount, bytes32 source) external returns (uint256);
+    function injectFunnel(uint256 amount, bytes32 source) external returns (uint256);
 }
 
 /**
  * @title XLockVault
- * @notice Lock 1,000 X to qualify for the 50% discount on Ransome console mints.
- *         24h unbonding removes flash-mint and same-day lock/dump exploits.
+ * @notice Lock RAFFLE to stake into the jackpot. 24h unbonding removes flash-mint
+ *         and same-day lock/dump exploits.
+ *
+ *         The lock used to halve the cost of a Ransome console mint. That tier was
+ *         dropped (2026-12-02): every ticket is $0.50, locked or not. `isDiscountEligible`
+ *         survives as the "is this wallet locked" status the cabinet reads, and it
+ *         no longer changes any price.
  *
  * Staking fuel (deepseek 6.45):
  *   A slice of every lock - `lockFuelBps`, default 1000 bps = 10% - is forwarded to
  *   the jackpot vault through the permissionless `injectJackpot` door. The same
- *   RAFFLE that buys discounted-play status also feeds the prize pool.
+ *   RAFFLE that stakes into the jackpot also feeds the prize pool.
  *
  *   The fuel is NOT withdrawable: it leaves the vault for the prize reserve at lock
  *   time. Principal accounting stays exact:
@@ -42,7 +48,7 @@ contract XLockVault {
 
     uint256 public requiredLockAmount;
 
-    /// @notice USD value a lock must be worth to unlock the discount, 8 dp. 0 = off.
+    /// @notice USD value a lock must be worth to count as locked, 8 dp. 0 = off.
     /// @dev A fixed token count is only a barrier while the token is expensive. On a
     ///      fresh launch 1,000 tokens is cents, so "lock 1,000" was free status for
     ///      everyone. With this set (and a price source wired) the requirement is
@@ -179,7 +185,7 @@ contract XLockVault {
     /**
      * @notice True when the user locked enough (lifetime deposits) and is not unbonding.
      * @dev Eligibility keys on `deposited`, not the retained balance, so the fuel slice
-     *      does not silently raise the entry price of the discount.
+     *      does not silently raise the bar it is measured against.
      */
     function isDiscountEligible(address user) external view returns (bool) {
         LockState memory userLock = locks[user];
@@ -187,7 +193,7 @@ contract XLockVault {
     }
 
     /**
-     * @notice Tokens a lock must hold right now to qualify for the discount.
+     * @notice Tokens a lock must hold right now to count as locked.
      * @dev USD-denominated when both `requiredLockUsd8dp` and a working
      *      `priceSource` are set; otherwise the plain `requiredLockAmount`. Reads
      *      round UP so the barrier is never a hair below the target value.

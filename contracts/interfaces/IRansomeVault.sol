@@ -10,6 +10,17 @@ interface IRansomeVault {
     /// @return newReserve The prizePoolReserve after crediting.
     function creditJackpot(uint256 amount, bytes32 source) external returns (uint256 newReserve);
 
+    /// @notice Credits a funnel (trapped fee/staking) injection with NO treasury skim.
+    /// @dev Tokens must already be in the vault when this is called.
+    /// @return newReserve The funnelReserve after crediting.
+    function creditFunnel(uint256 amount, bytes32 source) external returns (uint256 newReserve);
+
+    /// @notice Round close: releases the whole funnel reserve into the prize pot.
+    /// @dev Never reverts when the funnel is empty; returns 0 instead.
+    function releaseFunnelAll() external returns (uint256 released);
+
+    function funnelReserve() external view returns (uint256);
+
     /// @notice Pays an accrued staking yield to `user` out of the prize reserve.
     /// @dev Only the staking vault (XLockVault) may call this.
     function claimStakingReward(address user, uint256 amount) external returns (uint256 newReserve);

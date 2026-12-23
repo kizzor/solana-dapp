@@ -8,7 +8,9 @@
  * a worker and keep this module's shape as the read model.
  */
 
-import { createPublicClient, http, type Address } from 'viem'
+import { createPublicClient, type Address } from 'viem'
+import { getContractEventsChunked } from './rpc-logs'
+import { robinhoodTransport } from './rpc-transport'
 import {
   LAUNCH_CURVE_ABI,
   LAUNCH_GRADUATOR_ABI,
@@ -53,7 +55,7 @@ export type TapeSummary = {
 
 const client = createPublicClient({
   chain: ROBINHOOD_CHAIN as any,
-  transport: http(process.env.ROBINHOOD_RPC_URL || ROBINHOOD_CHAIN.rpcUrls.default.http[0]),
+  transport: robinhoodTransport(),
 })
 
 const ZERO = '0x0000000000000000000000000000000000000000'
@@ -70,8 +72,8 @@ const CACHE_MS = 10_000
 
 async function logsFor(address: Address, abi: any, eventName: string, fromBlock: bigint) {
   try {
-    // getContractEvents (not getLogs) because we need decoded `args`.
-    const logs = (await (client as any).getContractEvents({
+    // Chunked because the public RPC refuses wide ranges (HI-8).
+    const logs = (await getContractEventsChunked(client, {
       address,
       abi,
       eventName,

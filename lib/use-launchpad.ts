@@ -61,6 +61,7 @@ const MAX_COINS = 24;
 
 export const LAUNCHPAD_LIVE = FACTORY.toLowerCase() !== ZERO;
 
+
 // The repo's pinned viem generics don't accept the generated `as const` ABIs
 // through the typed overload (same reason use-raffle-chain casts), so keep the
 // read boundary untyped and treat every result as bigint.
@@ -90,10 +91,18 @@ export function useLaunchpad(wallet: `0x${string}` | null) {
     if (!LAUNCHPAD_LIVE) return;
     setLoading(true);
     try {
+      // A configured address that holds nothing (a redeployed chain, a stale env
+      // block) used to surface the raw decoder failure — `The contract function
+      // "coinCount" returned no data ("0x")` — on the board. Say what it means
+      // instead: the launchpad is not reachable, so the board shows preview data.
       const count = await readContract({
         address: FACTORY,
         abi: LAUNCH_FACTORY_ABI,
         functionName: 'coinCount',
+      }).catch(() => {
+        throw new Error(
+          `No LaunchFactory is reachable at ${FACTORY.slice(0, 10)}… on chain ${ROBINHOOD_CHAIN_ID} — check NEXT_PUBLIC_LAUNCH_FACTORY_ADDRESS.`,
+        );
       });
       const limit = Math.min(Number(count), MAX_COINS);
       if (limit === 0) {

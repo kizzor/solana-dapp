@@ -9,6 +9,14 @@ const deployerKey = process.env.DEPLOYER_PRIVATE_KEY;
 
 export default defineConfig({
   plugins: [hardhatViem, hardhatNodeTestRunner],
+  // Robinhood Chain has no published hardfork schedule; tell the forked node
+  // that Cancun is active from genesis so historical calls resolve.
+  chainDescriptors: {
+    4663: {
+      name: "Robinhood Chain",
+      hardforkHistory: { cancun: { blockNumber: 0 } },
+    },
+  },
   solidity: {
     version: "0.8.24",
     settings: {
@@ -21,6 +29,20 @@ export default defineConfig({
     localhost: {
       type: "http",
       url: "http://127.0.0.1:8545",
+    },
+    // A local copy of Robinhood Chain mainnet state (chain id 4663): exercises
+    // the money path against real on-chain state without spending gas or
+    // broadcasting anything. State is in-process and discarded when the run
+    // ends.
+    robinhoodFork: {
+      type: "edr-simulated",
+      chainId: 4663,
+      chainType: "generic",
+      hardfork: "cancun",
+      forking: {
+        url: process.env.ROBINHOOD_RPC_URL || "https://rpc.mainnet.chain.robinhood.com",
+      },
+      accounts: { accountsBalance: "10000000000000000000000" },
     },
     // Robinhood Chain (Arbitrum Orbit L2). Chain id 4663.
     robinhood: {

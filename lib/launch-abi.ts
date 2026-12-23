@@ -459,11 +459,6 @@ export const LAUNCH_CURVE_ABI = [
       },
       {
         "internalType": "address",
-        "name": "_treasury",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
         "name": "_feeCollector",
         "type": "address"
       },
@@ -622,25 +617,6 @@ export const LAUNCH_CURVE_ABI = [
       }
     ],
     "name": "Sold",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "recipient",
-        "type": "address"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint256",
-        "name": "amount",
-        "type": "uint256"
-      }
-    ],
-    "name": "TreasuryFeesClaimed",
     "type": "event"
   },
   {
@@ -851,19 +827,6 @@ export const LAUNCH_CURVE_ABI = [
   {
     "inputs": [],
     "name": "claimCreatorFees",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "amount",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "claimTreasuryFees",
     "outputs": [
       {
         "internalType": "uint256",
@@ -1215,32 +1178,6 @@ export const LAUNCH_CURVE_ABI = [
   {
     "inputs": [],
     "name": "totalVolumeEth",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "treasury",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "treasuryFees",
     "outputs": [
       {
         "internalType": "uint256",
@@ -1960,12 +1897,6 @@ export const LAUNCH_HOOK_ABI = [
         "internalType": "uint256",
         "name": "jackpotCut",
         "type": "uint256"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint256",
-        "name": "treasuryCut",
-        "type": "uint256"
       }
     ],
     "name": "FeeTaken",
@@ -2014,12 +1945,6 @@ export const LAUNCH_HOOK_ABI = [
       {
         "indexed": false,
         "internalType": "address",
-        "name": "treasury",
-        "type": "address"
-      },
-      {
-        "indexed": false,
-        "internalType": "address",
         "name": "feeCollector",
         "type": "address"
       }
@@ -2044,31 +1969,6 @@ export const LAUNCH_HOOK_ABI = [
       }
     ],
     "name": "RegistrarUpdated",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "PoolId",
-        "name": "poolId",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "recipient",
-        "type": "address"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint256",
-        "name": "amount",
-        "type": "uint256"
-      }
-    ],
-    "name": "TreasuryFeesClaimed",
     "type": "event"
   },
   {
@@ -2152,19 +2052,6 @@ export const LAUNCH_HOOK_ABI = [
   {
     "inputs": [],
     "name": "TOTAL_FEE_BPS",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "TREASURY_SHARE_BPS",
     "outputs": [
       {
         "internalType": "uint256",
@@ -2985,25 +2872,6 @@ export const LAUNCH_HOOK_ABI = [
     "inputs": [
       {
         "internalType": "PoolId",
-        "name": "id",
-        "type": "bytes32"
-      }
-    ],
-    "name": "claimTreasuryFees",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "amount",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "PoolId",
         "name": "",
         "type": "bytes32"
       }
@@ -3013,11 +2881,6 @@ export const LAUNCH_HOOK_ABI = [
       {
         "internalType": "address",
         "name": "creatorRecipient",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "treasury",
         "type": "address"
       },
       {
@@ -3127,11 +2990,6 @@ export const LAUNCH_HOOK_ABI = [
       },
       {
         "internalType": "address",
-        "name": "treasury",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
         "name": "feeCollector",
         "type": "address"
       }
@@ -3210,25 +3068,6 @@ export const LAUNCH_HOOK_ABI = [
     "name": "transferOwnership",
     "outputs": [],
     "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "PoolId",
-        "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "name": "treasuryFees",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
     "type": "function"
   },
   {

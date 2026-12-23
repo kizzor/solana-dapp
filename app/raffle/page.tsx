@@ -3,9 +3,9 @@ import RaffleApp from '@/components/raffle/RaffleApp';
 import './raffle.css';
 
 export const metadata: Metadata = {
-  title: 'raffle.fun — trade the coin, play the draw',
+  title: 'casino.fun — trade the coin, play the draw',
   description:
-    'A launchpad where 0.20% of every trade funds a 59-draw raffle jackpot. One shell: the board, and the cabinet as a toggle.',
+    'A launchpad where 0.30% of every trade funds a 59-draw raffle jackpot. One shell: the board, and the cabinet as a toggle.',
 };
 
 export default function RafflePage() {

@@ -93,27 +93,25 @@ export default function LockPanel({
   const canLock = wallet && !busy && balanceNum >= required;
 
   return (
-    <div className="rf-drawer-root" role="dialog" aria-modal="true" aria-label="Lock RAFFLE">
+    <div className="rf-drawer-root" role="dialog" aria-modal="true" aria-label="Lock CASINO">
       <button className="rf-drawer-scrim" onClick={onClose} aria-label="Close" />
       <aside className="rf-drawer">
         <header className="rf-drawer-head">
-          <h3>Lock RAFFLE</h3>
+          <h3>Lock CASINO</h3>
           <button className="rf-drawer-x" onClick={onClose} aria-label="Close">
             ×
           </button>
         </header>
 
         <p className="rf-drawer-lead">
-          Lock <strong>{required.toLocaleString()} RAFFLE</strong> and every ticket costs
-          $0.25 instead of $0.50 — a real utility sink, not a price promise. Unbonding takes 24
-          hours, and the discount pauses the moment you start.
+          Lock <strong>{required.toLocaleString()} CASINO</strong> to stake into the jackpot vault.
+          Unbonding takes 24 hours, and the lock pauses the moment you start.
         </p>
 
         <p className="rf-drawer-note">
           <strong>10% of every lock is staked straight into the jackpot vault.</strong> Lock
           {fmtCompact(required)} and {fmtCompact(fuelSlice)} goes to the prize reserve while{' '}
-          {fmtCompact(required - fuelSlice)} stays yours and comes back after the 24h unbond. The
-          discount still turns on at the full {fmtCompact(required)}.
+          {fmtCompact(required - fuelSlice)} stays yours and comes back after the 24h unbond.
         </p>
 
         <div className="rf-drawer-stats">
@@ -128,7 +126,7 @@ export default function LockPanel({
           <div>
             <span>Status</span>
             <strong className={lockEligible ? 'is-up' : ''}>
-              {isUnbonding ? 'unbonding' : lockEligible ? 'discount on' : 'not locked'}
+              {isUnbonding ? 'unbonding' : lockEligible ? 'locked' : 'not locked'}
             </strong>
           </div>
         </div>
@@ -147,13 +145,13 @@ export default function LockPanel({
               disabled={!!busy}
               onClick={() => run('withdraw', onWithdraw)}
             >
-              {busy === 'withdraw' ? 'Withdrawing…' : 'Withdraw RAFFLE'}
+              {busy === 'withdraw' ? 'Withdrawing…' : 'Withdraw CASINO'}
             </button>
           </>
         ) : lockedNum >= required ? (
           <>
             <p className="rf-drawer-note">
-              The lock is active. Starting an unbond removes the discount immediately — the 24h is
+              The lock is active. Starting an unbond releases it immediately — the 24h is
               the exit, not a grace period.
             </p>
             <button className="rf-cta is-ghost" disabled={!!busy} onClick={() => run('unlock', onUnlock)}>
@@ -166,13 +164,13 @@ export default function LockPanel({
               className="rf-cta"
               disabled={!canLock}
               onClick={() => run('lock', () => onLock(required))}
-              title={balanceNum < required ? `You need ${required} RAFFLE` : undefined}
+              title={balanceNum < required ? `You need ${required} CASINO` : undefined}
             >
               {busy === 'lock'
                 ? 'Locking…'
                 : balanceNum < required
-                  ? `Need ${required.toLocaleString()} RAFFLE`
-                  : `Lock ${required.toLocaleString()} RAFFLE`}
+                  ? `Need ${required.toLocaleString()} CASINO`
+                  : `Lock ${required.toLocaleString()} CASINO`}
             </button>
             <p className="rf-trade-note">
               Approve + lock are two transactions, both signed by you.
@@ -184,7 +182,7 @@ export default function LockPanel({
           <h4>Staking · the 10% slice</h4>
           <p className="rf-drawer-note">
             {lockedNum > 0
-              ? `${fmtCompact(lockedNum)} RAFFLE is your withdrawable principal. ${fmtCompact(
+              ? `${fmtCompact(lockedNum)} CASINO is your withdrawable principal. ${fmtCompact(
                   Math.round(lockedNum / 9),
                 )} has already been staked into the jackpot vault and is not returned.`
               : `Nothing staked yet. A ${required.toLocaleString()} lock sends ${fmtCompact(
@@ -194,10 +192,10 @@ export default function LockPanel({
                 )} withdrawable.`}
           </p>
           <p className="rf-drawer-note">
-            Staking and the jackpot are the same sink: every RAFFLE that enters the reserve makes
+            Staking and the jackpot are the same sink: every CASINO that enters the reserve makes
             the next board bigger. On top of that, real fee inflows (swap slice + perps bridge/
             builder) accrue to stakers pro-rata — no fixed APR, no minting. Your accrued yield:{' '}
-            <strong>{yieldBalance ?? '0'} RAFFLE</strong>.
+            <strong>{yieldBalance ?? '0'} CASINO</strong>.
           </p>
           {onClaimYield && (
             <button

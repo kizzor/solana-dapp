@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import CarnivalSlotMachine, { type MachineTicket } from '@/components/CarnivalSlotMachine';
 import { USDG_ADDRESS, X_TOKEN_ADDRESS } from '@/lib/robinhood-config';
 import type { EvmWallet } from '@/lib/use-evm-wallet';
@@ -28,6 +28,9 @@ import { boardNumbers } from '@/lib/raffle-game';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const RAFFLE_RAIL_ON = X_TOKEN_ADDRESS !== ZERO_ADDRESS;
 const USDG_RAIL_ON = USDG_ADDRESS !== ZERO_ADDRESS;
+// The fee faucet exists only on the local harness (§6.67): without it a fresh
+// browser wallet holds 0 X_TEST and 0 ETH, so the Mint button can only fail.
+const LOCAL_FAUCET = process.env.NEXT_PUBLIC_LOCAL_FAUCET === 'true';
 
 const DEMO_ROUND_LENGTH = 59; // seconds per draw on the demo clock
 const DEMO_TICKET_COUNT = 59; // draws per round
@@ -67,28 +70,50 @@ function useDemoRound() {
   return { round, countdown, sessionSecs, drawn };
 }
 
+/**
+ * A preview board of 15 numbers, deterministic per seed.
+ *
+ * This used to be a `while (out.length < 15)` loop around an LCG written for
+ * 32-bit integers (`v = (v * 1103515245 + 12345) % 90`). In doubles that
+ * multiply overflows 2^53, the state collapses into the two-value cycle
+ * {61, 16} for every seed, and the loop can never reach 15 numbers — it spins
+ * forever and freezes the tab the instant the cabinet opens. Shuffle 1–90 with
+ * a 32-bit PRNG instead: bounded work, no reachability assumption.
+ */
 function demoBoard(seed: number): number[] {
-  const out: number[] = [];
-  let v = seed;
-  while (out.length < 15) {
-    v = (v * 1103515245 + 12345) % 90;
-    const n = (v % 90) + 1;
-    if (!out.includes(n)) out.push(n);
+  let s = seed >>> 0;
+  const rand = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pool = Array.from({ length: 90 }, (_, i) => i + 1);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  return out.sort((a, b) => a - b);
+  return pool.slice(0, 15).sort((a, b) => a - b);
 }
 
 /* ── props ─────────────────────────────────────────────────────────────── */
 
 type Props = {
   jackpotUsd: number;
-  lockEligible: boolean;
   wallet: EvmWallet;
   onConnect: () => void;
   onClose: () => void;
+  /** ticket counts for the parked trigger (§6.66) */
+  onStatus?: (status: { tickets: number; claimable: number }) => void;
 };
 
-export default function CabinetView({ jackpotUsd, lockEligible, wallet, onConnect, onClose }: Props) {
+export default function CabinetView({
+  jackpotUsd,
+  wallet,
+  onConnect,
+  onClose,
+  onStatus,
+}: Props) {
   const game = useCabinetGame(wallet);
   const demo = useDemoRound();
 
@@ -117,6 +142,7 @@ export default function CabinetView({ jackpotUsd, lockEligible, wallet, onConnec
           claimable: t.claims.length > 0,
           prizeLabel: top ? top.label : undefined,
           payout: top ? top.usd : undefined,
+          splitWith: top ? top.splitWith : undefined,
         } satisfies MachineTicket;
       });
     }
@@ -133,26 +159,50 @@ export default function CabinetView({ jackpotUsd, lockEligible, wallet, onConnec
     });
   }, [live, game.tickets, drawn]);
 
+  // The trigger outside this drawer shows what is inside it. Report on every
+  // change so a mint or a fresh draw lands on the button while it is parked.
+  const ticketCount = tickets.length;
+  const claimableCount = live ? game.claimableCount : 0;
+  useEffect(() => {
+    onStatus?.({ tickets: ticketCount, claimable: claimableCount });
+  }, [onStatus, ticketCount, claimableCount]);
+
   const brickShares = useMemo(
     () => [500, 500, 500, 500, 1950, 1950, 4000].map((bps) => (pot * bps) / 10_000),
     [pot],
   );
 
-  const price = lockEligible ? 0.25 : 0.5;
+  const price = 0.5;
+  const [faucetBusy, setFaucetBusy] = useState(false);
+  const [faucetNote, setFaucetNote] = useState<string | null>(null);
+  const onFaucet = async () => {
+    if (!wallet.address) return onConnect();
+    setFaucetBusy(true);
+    setFaucetNote(null);
+    try {
+      await wallet.claimTestXFaucet();
+      setFaucetNote('Test CASINO tokens and gas ETH are in the wallet — mint away.');
+    } catch (e) {
+      setFaucetNote(e instanceof Error ? e.message : 'The local faucet failed');
+    } finally {
+      setFaucetBusy(false);
+    }
+  };
   const tokenPriceKnown = wallet.tokenPriceInUsd > 0n;
-  // One button, so the rail is picked rather than chosen: RAFFLE when its price
+  // One button, so the rail is picked rather than chosen: CASINO when its price
   // is set on chain, USDG otherwise. The button's title says which one.
   const raffleRail = RAFFLE_RAIL_ON && tokenPriceKnown;
-  const rail: 'RAFFLE' | 'USDG' = raffleRail ? 'RAFFLE' : 'USDG';
+  const rail: 'CASINO' | 'USDG' = raffleRail ? 'CASINO' : 'USDG';
   const mintReady = raffleRail || USDG_RAIL_ON;
 
   const announcement =
+    faucetNote ??
     game.error ??
     game.note ??
     (!live
       ? 'Local clock, no wallet, no payouts. Play switches on when the game address is set.'
       : game.claimableCount > 0
-        ? `${game.claimableCount} ransom${game.claimableCount === 1 ? '' : 's'} reserved — press COLLECT.`
+        ? `${game.claimableCount} win${game.claimableCount === 1 ? '' : 's'} reserved — press COLLECT.`
         : null);
 
   const onClaim = (id: number) => {
@@ -184,6 +234,22 @@ export default function CabinetView({ jackpotUsd, lockEligible, wallet, onConnec
           </span>
         </div>
 
+        {/* local harness only: hand the connected wallet gas + Test X */}
+        {LOCAL_FAUCET && (
+          <button
+            className="rf-cta is-small is-ghost"
+            onClick={onFaucet}
+            disabled={faucetBusy}
+            title={
+              wallet.address
+                ? 'Local harness only: 25,000 X_TEST + 5 gas ETH, paid from the node itself'
+                : 'Connect a wallet first — the faucet pays the connected address'
+            }
+          >
+            {faucetBusy ? 'Funding…' : wallet.address ? 'Get test CASINO' : 'Connect for test CASINO'}
+          </button>
+        )}
+
         {/* one action beside LIVE: mint one raffle on whichever rail is funded */}
         <button
           className="rf-cta is-small"
@@ -200,8 +266,8 @@ export default function CabinetView({ jackpotUsd, lockEligible, wallet, onConnec
           {game.busy === 'mint'
             ? 'Minting…'
             : wallet.address
-              ? `Mint raffle · $${price.toFixed(2)}`
-              : 'Mint raffle'}
+              ? `Mint ticket · $${price.toFixed(2)}`
+              : 'Mint ticket'}
         </button>
       </div>
 

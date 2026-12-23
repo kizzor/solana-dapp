@@ -8,8 +8,8 @@
  *   RAFFLE/WETH  pool  → price of one RAFFLE in WETH
  *   USDG/WETH    pool  → price of one WETH in USDG  (USDG is a dollar stablecoin)
  * and sets:
- *   RansomeGame.tokenPriceInUsd   → tickets cost a fixed $0.50 / $0.25 in RAFFLE
- *   XLockVault.requiredLockUsd8dp → the discount lock must be worth $25, not "1,000 tokens"
+ *   RansomeGame.tokenPriceInUsd   → tickets cost a fixed $0.50 in RAFFLE (flat)
+ *   XLockVault.requiredLockUsd8dp → the lock must be worth $25, not "1,000 tokens"
  *
  * Both are re-derived from the same number, so the lock and the ticket can never
  * disagree. Re-run it whenever the price has moved; it prints what changed.
@@ -86,12 +86,46 @@ async function main() {
     const isToken0 = tokenPoolToken0.toLowerCase() === token.toLowerCase()
     tokenInWeth = isToken0 ? ratio : 1 / ratio
   } catch {
-    if (!override) {
-      throw new Error(
-        `${token} has no readable liquidityPool() — pass TOKEN_PRICE_USD_8DP=<usd × 1e8> explicitly.`,
-      )
+    // Newer launch tokens do not expose liquidityPool(); look the pair up on
+    // the Uniswap V3 factory instead, which is authoritative.
+    const factoryForPool = (process.env.V3_FACTORY_ADDRESS?.trim() ||
+      record.meta?.ponsFactory ||
+      '0x1f7d7550B1b028f7571E69A784071F0205FD2EfA') as Address
+    let found: Address | undefined
+    for (const fee of [Number(record.config?.poolFee ?? 10000), 10000, 3000, 500, 100]) {
+      try {
+        const p = (await publicClient.readContract({
+          address: factoryForPool,
+          abi: factoryAbi,
+          functionName: 'getPool',
+          args: [token, weth, fee],
+        })) as Address
+        if (p && p !== '0x0000000000000000000000000000000000000000') {
+          found = p
+          break
+        }
+      } catch {
+        // keep looking
+      }
     }
-    console.log(`  ! ${token} has no readable pool — using TOKEN_PRICE_USD_8DP`)
+    if (found) {
+      const tokenPoolToken0 = (await publicClient.readContract({
+        address: found,
+        abi: poolAbi,
+        functionName: 'token0',
+      })) as Address
+      const ratio = await poolPriceInToken1(publicClient, found)
+      const isToken0 = tokenPoolToken0.toLowerCase() === token.toLowerCase()
+      tokenInWeth = isToken0 ? ratio : 1 / ratio
+    } else {
+      if (!override) {
+        throw new Error(
+          `${token} has no readable pool (no liquidityPool(), no V3 pair) — ` +
+            'pass TOKEN_PRICE_USD_8DP=<usd × 1e8> explicitly.',
+        )
+      }
+      console.log(`  ! ${token} has no readable pool — using TOKEN_PRICE_USD_8DP`)
+    }
   }
 
   // ---- WETH price in USDG (6 dp): USDG is a $1 stablecoin ----------------
@@ -168,17 +202,15 @@ async function main() {
   }
 
   // ---- what the numbers mean now ----------------------------------------
-  const ticket = await game.read.ticketTokens([false])
-  const discountTicket = await game.read.ticketTokens([true])
+  const ticket = await game.read.ticketTokens()
   const requirement = await lockVault.read.lockRequirement()
 
   const supply = await publicClient.readContract({ address: token, abi: erc20Abi, functionName: 'totalSupply' })
   const shareBps = supply > 0n ? Number((requirement * 10_000n) / supply) : 0
 
   console.log('\neffect on players')
-  console.log(`  ticket               ${formatEther(ticket)} RAFFLE  ($0.50)`)
-  console.log(`  discounted ticket    ${formatEther(discountTicket)} RAFFLE  ($0.25)`)
-  console.log(`  discount lock        ${formatEther(requirement)} RAFFLE  ($${Number(lockUsd8dp) / 1e8})`)
+  console.log(`  ticket               ${formatEther(ticket)} RAFFLE  ($0.50, flat)`)
+  console.log(`  lock                 ${formatEther(requirement)} RAFFLE  ($${Number(lockUsd8dp) / 1e8})`)
   console.log(`  lock as share        ${(shareBps / 100).toFixed(2)} % of supply`)
 
   if (shareBps > 500) {

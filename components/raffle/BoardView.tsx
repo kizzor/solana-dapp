@@ -10,21 +10,26 @@ import {
   type LaunchCoin,
 } from '@/lib/launchpad-demo';
 import Sparkline from './Sparkline';
-import PlayRaffleTray from './PlayRaffleTray';
+import PlayRaffleTray, { type TrayStatus } from './PlayRaffleTray';
 import Callouts from './Callouts';
 
 type Props = {
   coins: LaunchCoin[];
-  jackpotUsd: number;
   onOpen: (id: string) => void;
   /** The tray is flipped to the cabinet (state lives in the shell). */
   cabinetOpen: boolean;
   onCabinetChange: (open: boolean) => void;
   /** The cabinet itself — mounted inside the tray, not in a popup. */
   renderCabinet: (close: () => void) => React.ReactNode;
+  /** Live ticket counts, so the parked trigger says what is waiting inside. */
+  trayStatus?: TrayStatus | null;
   /** True when the coins came from LaunchFactory, not the local dataset. */
   live?: boolean;
   error?: string | null;
+  /** The "Launch" button opens the create flow. */
+  onLaunch?: () => void;
+  /** The FUNNEL VIEW button opens the funnel drawer (mounted in the shell). */
+  onOpenFunnel?: () => void;
 };
 
 type Tab = 'trending' | 'movers' | 'mayhem' | 'new' | 'graduated' | 'holders' | 'soon';
@@ -131,22 +136,21 @@ export function CoinCard({ coin, onOpen }: { coin: LaunchCoin; onOpen: (id: stri
 
 export default function BoardView({
   coins,
-  jackpotUsd,
   onOpen,
   cabinetOpen,
   onCabinetChange,
   renderCabinet,
+  trayStatus,
   live = false,
   error,
+  onLaunch,
+  onOpenFunnel,
 }: Props) {
   const [tab, setTab] = useState<Tab>('trending');
   const [window, setWindow] = useState<TimeWindow>('24h');
   const [q, setQ] = useState('');
   // Mobile (<=1100px): pump.fun leads with the Callouts feed, so default to it.
   const [mobileView, setMobileView] = useState<'coins' | 'callouts'>('callouts');
-
-  const volume = useMemo(() => coins.reduce((sum, c) => sum + c.volume24hEth, 0), [coins]);
-  const fresh = useMemo(() => coins.filter((c) => c.ageMinutes <= 60).length, [coins]);
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -168,18 +172,26 @@ export default function BoardView({
     <div className="rf-board">
       <div className="rf-board-main">
         <div className="rf-board-head">
-          <div className="rf-board-title">
-            <span className="rf-kicker">FEED · 1.00% PER TRADE</span>
-            <h1>Coins</h1>
-            <p className="rf-board-meta">
-              <strong>{list.length}</strong> coins
-              <em>·</em>
-              <strong>{fmtEth(volume, 1)} ETH</strong> 24h
-              <em>·</em>
-              <strong>{fresh}</strong> new this hour
-              <em>·</em>
-              <strong className="is-gold">${fmtCompact(jackpotUsd)}</strong> jackpot
-            </p>
+          {/* the Launch lane: LAUNCH, then PLAY CASINO with FUNNEL VIEW under it */}
+          <div className="rf-launch-lane">
+            <div className="rf-board-title">
+              <h1>
+                <button type="button" className="rf-launch-btn" onClick={onLaunch}>
+                  Launch
+                </button>
+              </h1>
+            </div>
+            <div className="rf-lane-play">
+              <PlayRaffleTray
+                open={cabinetOpen}
+                onOpenChange={onCabinetChange}
+                renderCabinet={renderCabinet}
+                status={trayStatus}
+              />
+              <button type="button" className="rf-funnel-btn" onClick={onOpenFunnel}>
+                Funnel view
+              </button>
+            </div>
           </div>
 
           <div className="rf-board-tools">
@@ -249,7 +261,7 @@ export default function BoardView({
             className={`rf-mobile-tab ${mobileView === 'coins' ? 'is-on' : ''}`}
             onClick={() => setMobileView('coins')}
           >
-            Coins
+            Launch
           </button>
           <button
             role="tab"
@@ -263,15 +275,18 @@ export default function BoardView({
 
         <div className={`rf-board-split is-${mobileView}`}>
           <div className="rf-board-coins">
-            {list.length === 0 ? (
-              <div className="rf-empty">
-                {q ? `No coin matches “${q}”.` : live ? 'No coins launched yet.' : 'No coins in the preview dataset.'}
-              </div>
+            {list.length === 0 && q ? (
+              <div className="rf-empty">No coin matches “{q}”.</div>
             ) : (
               <div className="rf-grid">
                 {list.map((c) => (
                   <CoinCard key={c.id} coin={c} onOpen={onOpen} />
                 ))}
+                {list.length === 0 && (
+                  <div className="rf-empty" style={{ gridColumn: '1 / -1' }}>
+                    {live ? 'No coins launched yet.' : 'No coins in the preview dataset.'}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -281,12 +296,6 @@ export default function BoardView({
         </div>
       </div>
 
-      {/* the right column: the vault, which opens the machine */}
-      <PlayRaffleTray
-        open={cabinetOpen}
-        onOpenChange={onCabinetChange}
-        renderCabinet={renderCabinet}
-      />
     </div>
   );
 }

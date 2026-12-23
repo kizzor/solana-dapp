@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { evmPublicClient } from '@/lib/evm-client';
-import { ROBINHOOD_CHAIN, RANSOME_GAME_ADDRESS, MAX_DRAWS } from '@/lib/robinhood-config';
+import { ROBINHOOD_CHAIN, RANSOME_GAME_ADDRESS, MAX_DRAWS, ROUND_WAIT_SECONDS } from '@/lib/robinhood-config';
 import { RANSOME_GAME_ABI } from '@/lib/game-abi';
+import { checkCronAuth } from '@/lib/keeper';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,11 +48,12 @@ export async function POST(request: Request) {
 
 async function runDraw(request: Request, completions: Completion[]) {
   try {
-    // 1. Authenticate cron trigger
-    const authHeader = request.headers.get('authorization') || '';
-    const cronSecret = process.env.CRON_SECRET;
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    // 1. Authenticate the trigger — FAIL CLOSED (HI-4).
+    //    This used to be `if (cronSecret && …)`, so an unset CRON_SECRET turned
+    //    the route into an anonymous authority signer. No secret, no route.
+    const auth = checkCronAuth(request.headers.get('authorization'));
+    if (!auth.ok) {
+      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
     }
 
     if (!RANSOME_GAME_ADDRESS || RANSOME_GAME_ADDRESS === '0x0000000000000000000000000000000000000000') {
@@ -84,11 +86,6 @@ async function runDraw(request: Request, completions: Completion[]) {
       return NextResponse.json({ ok: true, message: 'Session completed or inactive' });
     }
 
-    // 3. Send the draw. The ball is derived on-chain from block.prevrandao
-    //    inside the transaction, so this keeper sends the tier declarations
-    //    only — there is no number to pass and no off-chain pick to trust.
-    //    (It used to pick here and upload its choice, which let the drawer
-    //    decide the outcome.)
     const account = privateKeyToAccount((authorityKey.startsWith('0x') ? authorityKey : `0x${authorityKey}`) as `0x${string}`);
     const walletClient = createWalletClient({
       account,
@@ -96,6 +93,50 @@ async function runDraw(request: Request, completions: Completion[]) {
       transport: http(process.env.ROBINHOOD_RPC_URL || 'https://rpc.mainnet.chain.robinhood.com'),
     });
 
+    // A new round waits for mints and votes before its draws start. Starting it
+    // fixes the pot: funnel, held mints and voted coins all enter before draw 1.
+    const drawing = (await (evmPublicClient as any).readContract({
+      address: RANSOME_GAME_ADDRESS,
+      abi: RANSOME_GAME_ABI,
+      functionName: 'isDrawing',
+      args: [currentSessionId],
+    })) as boolean;
+    if (!drawing) {
+      const since = Number(
+        await (evmPublicClient as any).readContract({
+          address: RANSOME_GAME_ADDRESS,
+          abi: RANSOME_GAME_ABI,
+          functionName: 'waitingSince',
+          args: [currentSessionId],
+        }),
+      );
+      const now = Math.floor(Date.now() / 1000);
+      if (now < since + ROUND_WAIT_SECONDS) {
+        return NextResponse.json({
+          ok: true,
+          message: `Round ${Number(currentSessionId)} starts in ${since + ROUND_WAIT_SECONDS - now}s`,
+        });
+      }
+      const startHash = await (walletClient as any).writeContract({
+        address: RANSOME_GAME_ADDRESS,
+        abi: RANSOME_GAME_ABI,
+        functionName: 'startRound',
+        chain: ROBINHOOD_CHAIN,
+      });
+      await (evmPublicClient as any).waitForTransactionReceipt({ hash: startHash });
+      return NextResponse.json({
+        ok: true,
+        sessionId: Number(currentSessionId),
+        message: 'Round started with its final pot',
+        txHash: startHash,
+      });
+    }
+
+    // 3. Send the draw. The ball is derived on-chain from block.prevrandao
+    //    inside the transaction, so this keeper sends the tier declarations
+    //    only — there is no number to pass and no off-chain pick to trust.
+    //    (It used to pick here and upload its choice, which let the drawer
+    //    decide the outcome.)
     const hash = await (walletClient as any).writeContract({
       address: RANSOME_GAME_ADDRESS,
       abi: RANSOME_GAME_ABI,

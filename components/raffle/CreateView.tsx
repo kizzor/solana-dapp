@@ -7,7 +7,6 @@ import {
   JACKPOT_BPS,
   LAUNCH_FEE_ETH,
   TOTAL_SUPPLY,
-  TREASURY_BPS,
 } from '@/lib/launchpad-demo';
 
 type Props = {
@@ -63,8 +62,8 @@ export default function CreateView({ wallet, onConnect, live, busy, error, onCre
           <span className="rf-kicker">Launch</span>
           <h1 className="rf-page-title">Launch a coin</h1>
           <p className="rf-lede">
-            Fixed supply of {TOTAL_SUPPLY.toLocaleString()}, quoted in ETH. 0.20% of every trade goes
-            to the jackpot whether you like it or not. That is the whole pitch.
+            Fixed supply of {TOTAL_SUPPLY.toLocaleString()}, quoted in ETH. 0.30% of every trade is
+            trapped in the funnel and later released into the jackpot. That is the whole pitch.
           </p>
         </div>
         {live ? (
@@ -210,7 +209,6 @@ export default function CreateView({ wallet, onConnect, live, busy, error, onCre
             <div className="rf-split-bar is-tall" aria-hidden="true">
               <span className="rf-split-creator" style={{ width: `${CREATOR_BPS / 100}%` }} />
               <span className="rf-split-jackpot" style={{ width: `${JACKPOT_BPS / 100}%` }} />
-              <span className="rf-split-treasury" style={{ width: `${TREASURY_BPS / 100}%` }} />
             </div>
             <ul className="rf-rows">
               <li>
@@ -218,12 +216,8 @@ export default function CreateView({ wallet, onConnect, live, busy, error, onCre
                 <strong>{(CREATOR_BPS / 100).toFixed(2)}%</strong>
               </li>
               <li>
-                <span className="rf-dot rf-dot-jackpot" /> Jackpot
+                <span className="rf-dot rf-dot-jackpot" /> Funnel
                 <strong>{(JACKPOT_BPS / 100).toFixed(2)}%</strong>
-              </li>
-              <li>
-                <span className="rf-dot rf-dot-treasury" /> Treasury
-                <strong>{(TREASURY_BPS / 100).toFixed(2)}%</strong>
               </li>
             </ul>
             <p className="rf-split-note">{FEE_CLAIM}</p>

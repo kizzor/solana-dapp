@@ -5,7 +5,7 @@ import { parseEther, parseUnits, zeroHash } from 'viem'
 
 const { viem } = await network.connect()
 
-const RATE = parseEther('1000') // HEIST per 1 WETH in the mock pool
+const RATE = parseEther('1000') // RAFFLE per 1 WETH in the mock pool
 const STABLE_PER_WETH = 2000n // mock: 2000 USDG (6 dp) per WETH
 
 /** USDG amount for a notional (6 dp). */
@@ -16,18 +16,18 @@ function usdg6(n: number): bigint {
 async function deployAll() {
   const [owner, payer, stranger, locker] = await viem.getWalletClients()
 
-  const heist = await viem.deployContract('MockERC20', ['HEIST', 'HEIST', 18])
+  const raffle = await viem.deployContract('MockERC20', ['RAFFLE', 'RAFFLE', 18])
   const usdg = await viem.deployContract('MockERC20', ['USDG', 'USDG', 6])
   const weth = await viem.deployContract('MockWETH')
 
-  const vault = await viem.deployContract('RansomeVault', [heist.address, owner.account.address])
-  const jackpot = await viem.deployContract('JackpotRouter', [heist.address, vault.address])
+  const vault = await viem.deployContract('RansomeVault', [raffle.address, owner.account.address])
+  const jackpot = await viem.deployContract('JackpotRouter', [raffle.address, vault.address])
   await vault.write.setJackpotRouter([jackpot.address])
 
-  const router = await viem.deployContract('MockSwapRouter', [weth.address, heist.address, RATE])
-  await heist.write.mint([router.address, parseEther('1000000')])
+  const router = await viem.deployContract('MockSwapRouter', [weth.address, raffle.address, RATE])
+  await raffle.write.mint([router.address, parseEther('1000000')])
 
-  const lockVault = await viem.deployContract('XLockVault', [heist.address, parseEther('1000')])
+  const lockVault = await viem.deployContract('XLockVault', [raffle.address, parseEther('1000')])
   await lockVault.write.setJackpotSink([jackpot.address])
   await lockVault.write.setRansomeVault([vault.address])
   await vault.write.setStakingVault([lockVault.address])
@@ -36,7 +36,7 @@ async function deployAll() {
   const perps = await viem.deployContract('PerpsFeeRouter', [
     usdg.address,
     weth.address,
-    heist.address,
+    raffle.address,
     router.address,
     jackpot.address,
     owner.account.address,
@@ -47,11 +47,11 @@ async function deployAll() {
     10000, // dexPoolFee
   ])
 
-  return { owner, payer, stranger, locker, heist, usdg, weth, vault, jackpot, router, lockVault, perps }
+  return { owner, payer, stranger, locker, raffle, usdg, weth, vault, jackpot, router, lockVault, perps }
 }
 
 describe('PerpsFeeRouter — fee lands in the jackpot', () => {
-  it('pulls USDG, swaps to HEIST, credits the vault with source perps', async () => {
+  it('pulls USDG, swaps to RAFFLE, credits the vault with source perps', async () => {
     const ctx = await deployAll()
     const { owner, payer, usdg, vault, perps } = ctx
 
@@ -70,20 +70,20 @@ describe('PerpsFeeRouter — fee lands in the jackpot', () => {
     const after = await vault.read.prizePoolReserve()
     assert.ok(after > before, 'vault reserve grew')
 
-    // expected HEIST: fee(6dp) -> WETH -> HEIST
-    // mock: wethOut = fee * 1e12 / 2000 ; heist = wethOut * 1000 / 1e18
+    // expected RAFFLE: fee(6dp) -> WETH -> RAFFLE
+    // mock: wethOut = fee * 1e12 / 2000 ; raffle = wethOut * 1000 / 1e18
     const wethOut = (fee * 10n ** 12n) / STABLE_PER_WETH
-    const expectedHeist = (wethOut * RATE) / 10n ** 18n
-    assert.equal(after - before, expectedHeist, 'credited amount matches the swap output')
+    const expectedRaffle = (wethOut * RATE) / 10n ** 18n
+    assert.equal(after - before, expectedRaffle, 'credited amount matches the swap output')
   })
 
   it('grows a locker\'s accrued yield and pays out on claimReward', async () => {
     const ctx = await deployAll()
-    const { owner, payer, locker, heist, usdg, vault, lockVault, perps } = ctx
+    const { owner, payer, locker, raffle, usdg, vault, lockVault, perps } = ctx
 
-    // locker locks 1,000 HEIST
-    await heist.write.mint([locker.account.address, parseEther('1000')])
-    await heist.write.approve([lockVault.address, parseEther('1000')], { account: locker.account })
+    // locker locks 1,000 RAFFLE
+    await raffle.write.mint([locker.account.address, parseEther('1000')])
+    await raffle.write.approve([lockVault.address, parseEther('1000')], { account: locker.account })
     await lockVault.write.lock([parseEther('1000')], { account: locker.account })
 
     const notional = usdg6(1000)
@@ -97,9 +97,9 @@ describe('PerpsFeeRouter — fee lands in the jackpot', () => {
     const earned = await lockVault.read.earned([locker.account.address])
     assert.ok(earned > 0n, 'locker accrued yield from the perps fee')
 
-    const beforeBal = await heist.read.balanceOf([locker.account.address])
+    const beforeBal = await raffle.read.balanceOf([locker.account.address])
     await lockVault.write.claimReward({ account: locker.account })
-    const afterBal = await heist.read.balanceOf([locker.account.address])
+    const afterBal = await raffle.read.balanceOf([locker.account.address])
     assert.ok(afterBal > beforeBal, 'claimReward paid out')
   })
 })

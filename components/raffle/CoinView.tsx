@@ -7,7 +7,6 @@ import {
   GRADUATION_ETH,
   JACKPOT_BPS,
   TOTAL_SUPPLY,
-  TREASURY_BPS,
   fmtAge,
   fmtCompact,
   fmtEth,
@@ -410,23 +409,17 @@ export default function CoinView({
             <div className="rf-split-bar" aria-hidden="true">
               <span className="rf-split-creator" style={{ width: `${CREATOR_BPS / 100}%` }} />
               <span className="rf-split-jackpot" style={{ width: `${JACKPOT_BPS / 100}%` }} />
-              <span className="rf-split-treasury" style={{ width: `${TREASURY_BPS / 100}%` }} />
             </div>
             <ul>
               <li>
                 <span className="rf-dot rf-dot-creator" /> Creator
                 <strong>{fees.creator.toFixed(6)} ETH</strong>
-                <em>0.70%</em>
+                <em>{(CREATOR_BPS / 100).toFixed(2)}%</em>
               </li>
               <li>
-                <span className="rf-dot rf-dot-jackpot" /> Jackpot
+                <span className="rf-dot rf-dot-jackpot" /> Funnel
                 <strong>{fees.jackpot.toFixed(6)} ETH</strong>
-                <em>0.20%</em>
-              </li>
-              <li>
-                <span className="rf-dot rf-dot-treasury" /> Treasury
-                <strong>{fees.treasury.toFixed(6)} ETH</strong>
-                <em>0.01%</em>
+                <em>{(JACKPOT_BPS / 100).toFixed(2)}%</em>
               </li>
             </ul>
             <p className="rf-split-note">{FEE_CLAIM}</p>
@@ -469,13 +462,13 @@ export default function CoinView({
                 {graduated ? (
                   <>
                     Settles in the v4 pool via <code>LaunchSwapRouter</code>; the{' '}
-                    <code>LaunchFeeHook</code> takes 1% on the ETH leg only. 70% creator / 20%
-                    jackpot / 10% treasury.
+                    <code>LaunchFeeHook</code> takes 1% on the ETH leg only. 70% creator /
+                    30% funnel.
                   </>
                 ) : (
                   <>
                     Settles on <code>LaunchCurve</code> in ETH. 70% of the fee is claimable by the
-                    creator, 29% is already routed to the jackpot, 1% to treasury.
+                    creator, 30% is already routed to the funnel for the jackpot.
                   </>
                 )}
               </>

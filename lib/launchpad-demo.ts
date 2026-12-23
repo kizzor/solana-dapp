@@ -8,13 +8,13 @@
  * so the components never branch on the data source.
  *
  * The fee split itself is NOT demo data — it is the ratified one (§6.12.3):
- * 100 bps taken in the quote asset, 70 creator / 20 jackpot / 10 treasury.
+ * 100 bps taken in the quote asset, 70 creator / 30 funnel. The treasury has no
+ * slice of the trade fee; its only take is the flat launch fee.
  */
 
 export const TRADE_FEE_BPS = 100; // 1.00% of the trade, in WETH
 export const CREATOR_BPS = 70; // 0.70%
-export const JACKPOT_BPS = 20; // 0.20% → JackpotRouter.injectJackpot (skim-free)
-export const TREASURY_BPS = 10; // 0.10% (final, §6.32)
+export const JACKPOT_BPS = 30; // 0.30% → FeeCollector → funnel (skim-free)
 
 export const GRADUATION_ETH = 4.2; // paired ETH at graduation
 export const TOTAL_SUPPLY = 1_000_000_000; // fixed, 18 dp
@@ -22,16 +22,15 @@ export const TOTAL_SUPPLY = 1_000_000_000; // fixed, 18 dp
 // (mogz.fun is free but pays Solana rent, and its 0.5% trade fee is the product).
 export const LAUNCH_FEE_ETH = 0.0001;
 
-export type FeeSlice = { key: 'creator' | 'jackpot' | 'treasury'; label: string; bps: number; tone: string };
+export type FeeSlice = { key: 'creator' | 'jackpot'; label: string; bps: number; tone: string };
 
 export const FEE_SPLIT: FeeSlice[] = [
   { key: 'creator', label: 'Creator', bps: CREATOR_BPS, tone: 'creator' },
-  { key: 'jackpot', label: 'Jackpot', bps: JACKPOT_BPS, tone: 'jackpot' },
-  { key: 'treasury', label: 'Treasury', bps: TREASURY_BPS, tone: 'treasury' },
+  { key: 'jackpot', label: 'Funnel', bps: JACKPOT_BPS, tone: 'jackpot' },
 ];
 
 /** The sentence the confirm panel is allowed to print (§6.12.3, R6). */
-export const FEE_CLAIM = '20 of every 30 bps of the platform fee funds the jackpot.';
+export const FEE_CLAIM = '70 of every 100 bps of the fee goes to the creator; the other 30 is trapped in the funnel for the jackpot.';
 
 export type TapeTrade = {
   id: string;
@@ -331,13 +330,12 @@ export function curveEthOut(tokensIn: number, virtualEth: number, virtualToken: 
 /** Fee owed on a trade, in the same unit as `amountEth`. Rounds UP on the fee
  *  (the curve's `ceil_div` behaviour, §2.6) so the accounting never under-books. */
 export function feeFor(amountEth: number) {
-  // Mirrors LaunchCurve._splitFee: fee rounds UP, the two named buckets round
-  // DOWN, treasury takes the remainder so the three always sum to the fee.
+  // Mirrors LaunchCurve._splitFee: fee rounds UP, the creator bucket rounds
+  // DOWN, the funnel takes the remainder so the two always sum to the fee.
   const total = Math.ceil(((amountEth * TRADE_FEE_BPS) / 10_000) * 1e9) / 1e9;
   const creator = Math.floor(((amountEth * CREATOR_BPS) / 10_000) * 1e9) / 1e9;
-  const jackpot = Math.floor(((amountEth * JACKPOT_BPS) / 10_000) * 1e9) / 1e9;
-  const treasury = Math.max(0, total - creator - jackpot);
-  return { total, creator, jackpot, treasury };
+  const jackpot = Math.max(0, total - creator);
+  return { total, creator, jackpot };
 }
 
 /** Standing jackpot figure used by the header and the cabinet plate.

@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   raffle.fun — launchpad storefront (pump.fun shape) with the cabinet as a
+   casino.fun — launchpad storefront (pump.fun shape) with the cabinet as a
    popup. Namespace: rf-*. The legacy arena keeps its cv-* globals untouched.
 
    Direction (repaint, 2026-11-06; deepened to royal purple same day):
@@ -2885,7 +2885,7 @@
 
 .rf-board {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: clamp(18px, 2.4vw, 28px);
   padding-top: clamp(20px, 3vw, 30px);
@@ -3209,7 +3209,7 @@
   position: fixed;
   top: 74px;
   right: 14px;
-  z-index: 90;
+  z-index: 200;
   width: min(620px, calc(100vw - 28px));
   max-height: calc(100dvh - 88px);
   align-items: stretch;
@@ -3291,6 +3291,8 @@
   min-height: 0;
   min-width: 0;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 12px 14px calc(18px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -3308,6 +3310,71 @@
 /* the drawer sits above the sticky app bar (.rf-main is its own stack) */
 .rf-app:has(.rf-tray.is-open) .rf-main {
   z-index: 95;
+}
+
+/* ── detached: the cabinet in a Picture-in-Picture window ────────────────────
+   The popup is a real top-level window (Document PiP): it floats above other
+   apps, survives tab switches and is dragged/resized by the OS. Inside it there
+   is no page to dock to, so the drawer becomes the whole window. */
+.rf-pip-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: #0d0a14;
+}
+
+/* the cabinet face is the window: header on top, machine filling the rest.
+   Absolutely pinned rather than `flex: 1` so it fills the popup at any size the
+   OS drags it to, with the body scrolling under the header. */
+.rf-pip-shell .rf-tray-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+}
+
+.rf-pip-shell .rf-tray-head {
+  padding-top: calc(10px + env(safe-area-inset-top));
+}
+
+.rf-pip-shell .rf-tray-cab-body {
+  padding: 10px 12px calc(18px + env(safe-area-inset-bottom));
+}
+
+/* the detach key sits beside the minimize key */
+.rf-tray-detach {
+  margin-left: 2px;
+}
+
+.rf-tray-detach.is-on {
+  color: var(--rf-accent);
+  border-color: rgba(44, 230, 226, 0.55);
+}
+
+/* what stands in the page while the cabinet is in the floating window */
+.rf-pip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px dashed var(--rf-line-strong);
+  background: rgba(12, 5, 24, 0.8);
+  color: var(--rf-dim);
+  font-family: var(--rf-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rf-pip-chip:hover {
+  color: var(--rf-ink);
+  border-color: var(--rf-accent);
 }
 
 @media (max-width: 900px) {
@@ -4686,4 +4753,1870 @@
   .rf-mobilenav-btn.is-on svg { filter: drop-shadow(0 0 6px currentColor); }
   /* keep content above the fixed bar */
   .rf-main { padding-bottom: 72px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PHONE PASS (2026-11-16)
+
+   Four defects kept the phone build from feeling like a dead page:
+   · the seven board filters are 475px wide, so at 320–430px "Most holders" and
+     "Soon" were clipped by `.rf-app { overflow-x: clip }` and unreachable;
+   · the fixed bottom nav covered the footer and a short board left almost no
+     scroll, so the page read as stuck;
+   · the floating PLAY RAFFLE vault sat on the feed's right edge and cut the
+     callout text in half;
+   · `.rf-app button { color: inherit }` dimmed the compact CTAs (Mint raffle,
+     Connect wallet, VAULT CLAIMS) to the parent's muted purple.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* the compact CTAs set their own label colour; the inherit rule must not dim it */
+.rf-app .rf-cta:not(:disabled) {
+  color: #fff;
+}
+
+.rf-app .cv-head-vault {
+  color: #ffd166;
+}
+
+@media (max-width: 900px) {
+  /* filters: one sideways-scrolling rail — nothing clipped, nothing unreachable */
+  .rf-tabs {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .rf-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .rf-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  /* the shell owns the nav clearance, so the footer clears the fixed bar */
+  .rf-main {
+    padding-bottom: 0;
+  }
+
+  .rf-app {
+    padding-bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+
+  /* the closed vault floats above the nav, not on the bottom of the feed */
+  .rf-tray:not(.is-open) {
+    right: 10px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  /* …and the feed + footer keep a gutter for it instead of running under it */
+  .rf-board-callouts,
+  .rf-foot {
+    padding-right: 58px;
+  }
+
+  /* a full-screen drawer must not let the app bar show through it */
+  .rf-tray.is-open {
+    background: linear-gradient(180deg, #0f071c, #06030c);
+    /* no 3D flip on a full-screen sheet: it glitches compositing on mobile GPUs
+       and leaves a lingering transform that traps touch targets */
+    animation: none;
+    transform: none;
+  }
+
+  /* the close affordance must be a real touch target on a phone */
+  .rf-tray-x {
+    width: 44px;
+    height: 44px;
+    font-size: 22px;
+  }
+}
+
+/* ── Solana reference coin tile (read-only, external) ─────────────── */
+.rf-card--sol-ref {
+  text-decoration: none;
+  color: inherit;
+  border: 1px solid rgba(20, 241, 149, 0.35);
+}
+.rf-card--sol-ref .rf-avatar--sol {
+  background: linear-gradient(135deg, #14f195, #9945ff);
+  color: #0a021a;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PLAY RAFFLE BUTTON + PHONE PASS (2026-11-20 · session 40)
+
+   The 46 × 182 vault slab is retired. The trigger is now a labelled button,
+   in three shapes, one per width, so nothing odd floats over the feed:
+
+     · >1100px   — a full-width button in the board's 232px right rail (sticky)
+     · 901–1100  — the board is one column here, so the same button floats
+                   bottom-right instead of taking a rail that no longer exists
+     · ≤900px    — a glowing pill in the header's top-right corner (§6.64); the
+                   bottom nav keeps PLAY in the middle of the thumb arc
+
+   Folded in with it: the cabinet banner stops clipping its Mint button on a
+   narrow drawer, and the board filter rail wraps instead of being cut
+   mid-word at the right edge.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── the button ─────────────────────────────────────────────────────────── */
+
+.rf-tray:not(.is-open) {
+  width: 100%;
+  align-items: stretch;
+}
+
+.rf-play {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 10px 11px 12px;
+  border-radius: 13px;
+  border: 1px solid rgba(233, 213, 255, 0.28);
+  background:
+    linear-gradient(160deg, rgba(247, 37, 133, 0.24), rgba(106, 59, 255, 0.2) 54%, rgba(10, 4, 22, 0.62)),
+    rgba(12, 5, 24, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 16px 38px rgba(4, 0, 12, 0.5),
+    0 0 24px rgba(139, 92, 246, 0.2);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.16s var(--rf-ease), border-color 0.16s var(--rf-ease),
+    box-shadow 0.16s var(--rf-ease);
+}
+
+.rf-play:hover {
+  transform: translateY(-2px);
+  border-color: rgba(233, 213, 255, 0.46);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 20px 44px rgba(4, 0, 12, 0.56),
+    0 0 30px rgba(247, 37, 133, 0.34);
+}
+
+.rf-play:focus-visible {
+  outline: 2px solid var(--rf-accent);
+  outline-offset: 3px;
+}
+
+/* `.rf-app button { color: inherit }` is one element + one class; every label
+   inside the button therefore names its own colour at 0,2,0 or higher. */
+.rf-play .rf-play-ic {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: #fff;
+  background: linear-gradient(180deg, rgba(247, 37, 133, 0.5), rgba(106, 59, 255, 0.4));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.rf-play-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rf-play .rf-play-txt strong {
+  font-family: var(--rf-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.rf-play .rf-play-txt em {
+  font-family: var(--rf-mono);
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--rf-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rf-play .rf-play-pct {
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(233, 213, 255, 0.18);
+  background: rgba(4, 1, 12, 0.62);
+  font-family: var(--rf-mono);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+/* the draw clock, as a rail along the bottom edge of the button */
+.rf-play .rf-play-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--rf-cyan), var(--rf-down));
+  box-shadow: 0 0 8px rgba(247, 37, 133, 0.8);
+  transition: width 0.95s linear;
+}
+
+.rf-play.is-draw {
+  border-color: rgba(201, 188, 255, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 16px 38px rgba(4, 0, 12, 0.5),
+    0 0 32px rgba(167, 139, 250, 0.5);
+}
+
+/* ── desktop: the Launch lane carries the trigger, so no right rail ─────── */
+
+@media (min-width: 1101px) {
+  .rf-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── tablet: no rail (single column), so the button floats ──────────────── */
+
+@media (min-width: 901px) and (max-width: 1100px) {
+  .rf-tray:not(.is-open) {
+    position: fixed;
+    /* `top` must be released: the rail's sticky top:84px otherwise wins and the
+       floating button lands over the board head instead of the corner */
+    top: auto;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    z-index: 45;
+    width: 232px;
+  }
+}
+
+/* ── phone: the nav is the button ───────────────────────────────────────── */
+
+@media (max-width: 900px) {
+  /* the old floating slab is gone; nothing covers the feed any more */
+  .rf-tray:not(.is-open) {
+    display: none;
+  }
+
+  .rf-board-callouts,
+  .rf-foot {
+    padding-right: 0;
+  }
+
+  .rf-app .rf-mobilenav-play {
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 15px;
+    border-radius: 13px;
+    color: #fff;
+    background: linear-gradient(180deg, rgba(247, 37, 133, 0.92), rgba(106, 59, 255, 0.88));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.32),
+      0 0 18px rgba(247, 37, 133, 0.42);
+  }
+
+  .rf-app .rf-mobilenav-play span {
+    font-family: var(--rf-mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: #fff;
+  }
+
+  .rf-app .rf-mobilenav-play.is-on {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.32),
+      0 0 24px rgba(247, 37, 133, 0.66);
+  }
+
+  .rf-app .rf-mobilenav-play.is-on svg {
+    filter: none;
+  }
+
+  /* seven filters in two rows beat seven in a sideways rail that is cut
+     mid-word ("Most holders" lost its tail at every phone width) */
+  .rf-tabs {
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+    overflow: visible;
+    row-gap: 6px;
+    padding-right: 0;
+  }
+
+  .rf-tab {
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+
+  /* a narrow drawer must not clip the one action beside LIVE */
+  .rf-cabinet-banner {
+    flex-wrap: wrap;
+  }
+
+  .rf-cabinet-flag {
+    flex: 1 1 100%;
+  }
+
+  .rf-cabinet-banner > .rf-cta {
+    flex: 1 1 auto;
+    width: 100%;
+    margin-left: 0;
+    text-align: center;
+  }
+}
+
+/* the drawer's content sits in the middle of the sheet instead of hugging the
+   top and leaving 300px of dead glass under it. `margin-block: auto` centres
+   only when there IS free space — when the cabinet is taller than the sheet the
+   auto margins collapse to 0, so nothing is clipped at the top. */
+.rf-tray-cab-body > * {
+  margin-block: auto;
+}
+
+/* ── the drawer's entry animation, without the 3D flip ───────────────────────
+   `rf-flip-in` ends on `perspective(1500px) rotateY(0deg)` and runs with
+   `animation-fill-mode: both`, so the drawer keeps a 3D transform for its whole
+   life. That promotes it to its own composited layer, and on this Chrome the
+   board's text (the 1h/4h chips, the search field) painted on top of the drawer
+   even though hit-testing still reached the drawer. The phone pass already
+   dropped the flip for the same class of glitch; the desktop drawer gets the
+   2D version here, finishing on `transform: none`. */
+.rf-tray.is-open {
+  animation: rf-tray-in 0.3s var(--rf-ease) both;
+}
+
+@keyframes rf-tray-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   WALLET PICKER (§6.60) — the chooser the connect button opens.
+
+   Pons-style: a list of what is actually installed, then the rest of the
+   catalog as install / open-in-app links. On a phone the panel is a full sheet
+   (the `.rf-modal-panel` rule in the phone block already does that), so the
+   list never gets stranded behind the browser chrome.
+   ───────────────────────────────────────────────────────────────────────────── */
+.rf-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 3, 14, 0.66);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+  animation: rf-wp-fade 0.16s var(--rf-ease) both;
+}
+
+.rf-modal-panel {
+  width: min(400px, 100%);
+  max-height: min(560px, 88vh);
+  overflow-y: auto;
+  border-radius: 16px;
+  border: 1px solid var(--rf-line-strong);
+  background:
+    linear-gradient(160deg, rgba(180, 160, 255, 0.07), rgba(13, 10, 20, 0.96) 46%);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.62), var(--rf-glass-inner);
+  animation: rf-wp-in 0.18s var(--rf-ease) both;
+}
+
+@keyframes rf-wp-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes rf-wp-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+.rf-wp {
+  padding: 18px;
+}
+
+.rf-wp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.rf-wp-title {
+  margin: 0;
+  font-family: var(--rf-display, var(--rf-ui));
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--rf-ink);
+}
+
+.rf-wp-sub {
+  margin: 3px 0 0;
+  font-family: var(--rf-ui);
+  font-size: 11.5px;
+  color: var(--rf-dim);
+}
+
+.rf-wp-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--rf-line);
+  background: transparent;
+  color: var(--rf-dim);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.rf-wp-x:hover {
+  color: var(--rf-ink);
+  border-color: var(--rf-line-strong);
+}
+
+.rf-wp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rf-wp-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--rf-line);
+  background: var(--rf-glass-fill);
+  color: var(--rf-ink);
+  font-family: var(--rf-ui);
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s, filter 0.15s;
+}
+
+.rf-wp-row:hover {
+  border-color: var(--rf-line-strong);
+  filter: brightness(1.08);
+}
+
+.rf-wp-row:active {
+  transform: scale(0.995);
+}
+
+.rf-wp-row:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.rf-wp-row.is-link .rf-wp-name {
+  color: var(--rf-dim);
+}
+
+.rf-wp-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.rf-wp-mark {
+  display: grid;
+  place-items: center;
+  font-family: var(--rf-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: #0D0A14;
+}
+
+.rf-wp-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rf-wp-tag {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(6, 214, 160, 0.34);
+  background: rgba(6, 214, 160, 0.10);
+  color: var(--rf-up);
+  font-family: var(--rf-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rf-wp-tag.is-quiet {
+  border-color: var(--rf-line);
+  background: transparent;
+  color: var(--rf-dim);
+}
+
+.rf-wp-label {
+  margin: 16px 0 7px;
+  font-family: var(--rf-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rf-dim);
+}
+
+.rf-wp-empty {
+  margin: 0 0 14px;
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px dashed var(--rf-line-strong);
+  font-family: var(--rf-ui);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--rf-dim);
+}
+
+.rf-wp-status {
+  margin: 12px 0 0;
+  font-family: var(--rf-mono);
+  font-size: 11px;
+  color: var(--rf-accent);
+}
+
+.rf-wp-error {
+  margin: 12px 0 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(247, 37, 133, 0.38);
+  background: rgba(247, 37, 133, 0.10);
+  font-family: var(--rf-ui);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #FFD3E6;
+  word-break: break-word;
+}
+
+.rf-wp-note {
+  margin: 14px 0 0;
+  font-family: var(--rf-ui);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--rf-dim);
+  opacity: 0.85;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   OFF-BOARD TRAY (§6.61) — PLAY RAFFLE on every view, not just the board.
+
+   `PlayRaffleTray` used to be a child of the board's 232px rail, so the coin,
+   Portfolio, Perps or Create views had no trigger and no way into the
+   cabinet. The tray is now mounted at app level for those views, with the host
+   taking no layout (`display: contents`) and the closed button docked in the
+   bottom-right corner — the same shape the tablet layout already uses. The open
+   drawer is `position: fixed` in every layout, so it is unaffected.
+   ───────────────────────────────────────────────────────────────────────────── */
+.rf-tray-host {
+  display: contents;
+}
+
+/* the board's own copy in the rail already owns ≥901px */
+.rf-tray-host.is-board {
+  display: none;
+}
+
+@media (min-width: 1101px) {
+  .rf-tray-host .rf-tray:not(.is-open) {
+    position: fixed;
+    top: auto;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    z-index: 45;
+    width: 232px;
+    justify-self: auto;
+  }
+}/* ═══════════════════════════════════════════════════════════════════════════
+   §6.64 — PLAY RAFFLE GOES TO THE TOP CORNER AND GLOWS (2026-11-23)
+
+   §6.62 put the labelled button back on the phone, but floating it just above
+   the bottom nav made it read as "hidden down there", half over the footer and
+   under the thumb, stacked on top of the nav that already says PLAY. The entry
+   point belongs with the other top-of-screen controls, above the fold.
+
+   There is no free corner in that bar at phone width — the four nav links sat
+   in it — but those four links are precisely what `.rf-mobilenav` repeats at
+   the bottom of every ≤900px screen, so the header gives its first row to the
+   button: brand on the left, PLAY RAFFLE on the right. The tray is a fixed
+   overlay (it is mounted deep inside the board's rail), so the header reserves
+   the room instead: ≤720px the button row is brand-only anyway, and 721–900px
+   pads `.rf-bar-inner` by exactly the pill's width so the jackpot/Connect
+   cluster lands to its left instead of underneath it.
+
+   The glow is the point of a corner CTA: a 2.8s magenta/violet beacon on the
+   box-shadow, disabled under `prefers-reduced-motion`.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@keyframes rf-play-beacon {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      0 10px 24px rgba(4, 0, 12, 0.45),
+      0 0 16px rgba(247, 37, 133, 0.6),
+      0 0 34px rgba(106, 59, 255, 0.4);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 12px 28px rgba(4, 0, 12, 0.5),
+      0 0 28px rgba(247, 37, 133, 0.95),
+      0 0 58px rgba(106, 59, 255, 0.62);
+  }
+}
+
+@media (max-width: 900px) {
+  /* the bottom nav is the same four views plus PLAY — the header row is not
+     two navigations, it is one, and it moves down to the thumb */
+  .rf-app .rf-nav {
+    display: none;
+  }
+
+  /* the board's rail copy is inside `.rf-main` (z-index: 1), i.e. permanently
+     under the sticky header; the host outside `main` takes over on phones, so
+     there is still exactly one button and one drawer */
+  .rf-app .rf-tray-host.is-board {
+    display: contents;
+  }
+
+  /* `.rf-tray.rf-tray` on purpose: it has to out-rank the `display: block` the
+     phone pill rule below puts on the same element */
+  .rf-app .rf-board > .rf-tray.rf-tray,
+  .rf-app .rf-board-head .rf-tray.rf-tray {
+    display: none;
+  }
+
+  .rf-app .rf-tray:not(.is-open) {
+    display: block;
+    position: fixed;
+    top: 6px;
+    left: auto;
+    right: 12px;
+    bottom: auto;
+    z-index: 45;
+    /* never let it reach the 112px wordmark on a 320px screen */
+    width: min(232px, calc(100vw - 150px));
+    margin: 0;
+  }
+
+  .rf-app .rf-tray:not(.is-open) .rf-play {
+    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 5px 13px 6px 6px;
+    border-radius: 999px;
+    border-color: rgba(255, 214, 245, 0.42);
+    background:
+      linear-gradient(140deg, rgba(247, 37, 133, 0.42), rgba(106, 59, 255, 0.4) 58%, rgba(10, 4, 22, 0.72)),
+      rgba(16, 9, 30, 0.96);
+    animation: rf-play-beacon 2.8s ease-in-out infinite;
+  }
+
+  .rf-app .rf-tray:not(.is-open) .rf-play .rf-play-ic {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+  }
+
+  /* the words are the point; the countdown and draw clock already live inside
+     the drawer this button opens */
+  .rf-app .rf-tray:not(.is-open) .rf-play em,
+  .rf-app .rf-tray:not(.is-open) .rf-play-pct {
+    display: none;
+  }
+
+  .rf-app .rf-tray:not(.is-open) .rf-play-txt strong {
+    font-size: 10.5px;
+    letter-spacing: 0.13em;
+  }
+}
+
+/* 721–900px: single-row header — keep the jackpot + Connect to the pill's left */
+@media (min-width: 721px) and (max-width: 900px) {
+  .rf-bar-inner {
+    padding-right: 258px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rf-app .rf-tray:not(.is-open) .rf-play {
+    animation: none;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   §6.66 — THE DRAWER IS MINIMIZED, NOT CLOSED (2026-11-25)
+
+   The X / Escape / TERMINATE used to unmount the cabinet, and with it every
+   browser-local bit of the machine: the strips, the torn list, the banked win.
+   The drawer now parks (`.is-parked` keeps the node, `display: none` hides it)
+   and the trigger carries the state: tickets in play, and how many are waiting
+   to be collected. A parked trigger that floats (tablet, off-board desktop)
+   also keeps a gutter so it cannot sit on the last rows of the feed.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.rf-tray-face.is-parked {
+  display: none;
+}
+
+/* a winning ticket waiting inside the parked drawer lights the trigger */
+.rf-play.is-win {
+  border-color: rgba(110, 231, 183, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 16px 38px rgba(4, 0, 12, 0.5),
+    0 0 26px rgba(6, 214, 160, 0.45);
+}
+
+.rf-play.is-win .rf-play-ic {
+  background: linear-gradient(180deg, rgba(6, 214, 160, 0.72), rgba(16, 185, 129, 0.5));
+  color: #04231a;
+}
+
+.rf-play.is-win .rf-play-pct {
+  border-color: transparent;
+  background: #6ee7b7;
+  color: #04231a;
+}
+
+.rf-play.is-win .rf-play-fill {
+  background: linear-gradient(90deg, #6ee7b7, #06d6a0);
+  box-shadow: 0 0 8px rgba(6, 214, 160, 0.85);
+}
+
+/* the last ten seconds: a burning ring drains around the reels glyph */
+.rf-play .rf-play-ic {
+  position: relative;
+}
+
+.rf-play-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -90deg,
+    #ffd166 0deg,
+    #ff7a18 var(--rf-ring, 360deg),
+    rgba(247, 37, 133, 0.14) var(--rf-ring, 360deg) 360deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.6px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.6px));
+  filter: drop-shadow(0 0 4px rgba(255, 122, 24, 0.9));
+  pointer-events: none;
+  animation: rf-ember-ring 0.9s ease-in-out infinite;
+}
+
+@keyframes rf-ember-ring {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 3px rgba(255, 122, 24, 0.75));
+    opacity: 0.9;
+  }
+  50% {
+    filter: drop-shadow(0 0 7px rgba(255, 209, 102, 1)) drop-shadow(0 0 12px rgba(247, 37, 133, 0.6));
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rf-play-ring {
+    animation: none;
+  }
+}
+
+/* a parked trigger that floats keeps clear of the feed's tail */
+@media (min-width: 901px) and (max-width: 1100px) {
+  .rf-board-callouts {
+    padding-bottom: 96px;
+  }
+}
+
+@media (min-width: 1101px) {
+  /* off-board (coin, portfolio, perps, create) the trigger floats bottom-right */
+  .rf-app:has(> .rf-tray-host:not(.is-board)) .rf-foot {
+    padding-bottom: calc(22px + env(safe-area-inset-bottom));
+  }
+
+  .rf-app:has(> .rf-tray-host:not(.is-board)) .rf-main {
+    padding-bottom: 92px;
+  }
+}
+
+
+/* ============================================================================
+   SOLANA AURORA REPAINT — 2026-12-09
+   Reference: solana.com. Near-black room lit by an aurora wash (mint-cyan,
+   emerald, violet, a hot-pink ember low in the page, deep indigo at the edges).
+   Panels are dark glass over that wash; type is off-white; the mint button's
+   own gradient (lavender #C490E4 → cyan #2CE6E2 → hot pink #F72585 → #3b0f8f)
+   is still the only saturated fill, used for CTAs, the jackpot figure and the
+   active tab. The aurora itself lives on <body> (see carnival.css) so it stays
+   pinned while the page scrolls.
+   Appended last so it wins at equal specificity. Delete this block to revert.
+   ========================================================================== */
+
+.rf-app {
+  /* room: black, not purple. Surfaces are light passing through, not painted */
+  --rf-void: #06070A;
+  --rf-bg: #06070A;
+  --rf-surface: rgba(255, 255, 255, 0.035);
+  --rf-raised: rgba(255, 255, 255, 0.055);
+  --rf-hover: rgba(255, 255, 255, 0.085);
+  --rf-line: rgba(255, 255, 255, 0.09);
+  --rf-line-strong: rgba(255, 255, 255, 0.18);
+
+  /* type: off-white head, cool grey body */
+  --rf-ink: #F5F6F8;
+  --rf-dim: #A2A6B4;
+  --rf-faint: #71767F;
+
+  /* market moves: mint reads as "up" on black, pink as "down" */
+  --rf-up: #2CE6E2;
+  --rf-down: #FF5C9E;
+  --rf-cyan: #2CE6E2;
+
+  /* mint gradient stays; nothing else is allowed to be loud */
+  --rf-accent: #2CE6E2;
+  --rf-accent-hot: #C490E4;
+  --rf-accent-deep: #F72585;
+  --rf-royal: #F72585;
+  --rf-royal-hot: #2CE6E2;
+  --rf-royal-deep: #3b0f8f;
+  --rf-neon: #F5F6F8;
+  --rf-neon-soft: #C7CBDA;
+  --rf-gold: #F5F6F8;
+  --rf-gold-dim: #A2A6B4;
+
+  /* glow is now depth: the room falls away instead of blooming violet */
+  --rf-glow-purple: 0 1px 0 rgba(255, 255, 255, 0.05), 0 18px 44px rgba(0, 0, 0, 0.55);
+  --rf-glow-royal: 0 1px 0 rgba(255, 255, 255, 0.06), 0 26px 64px rgba(0, 0, 0, 0.62);
+
+  /* glass: a thin sheet of white light, one aurora-tinted edge */
+  --rf-glass-fill: linear-gradient(160deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.02) 46%, rgba(44, 230, 226, 0.045));
+  --rf-glass-rim: linear-gradient(150deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.05) 42%, rgba(44, 230, 226, 0.18) 72%, rgba(196, 144, 228, 0.22));
+  --rf-glass-inner: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -20px 44px rgba(0, 0, 0, 0.34);
+  --rf-glass-outer: 0 1px 0 rgba(255, 255, 255, 0.04), 0 24px 60px rgba(0, 0, 0, 0.5);
+
+  /* neon tubes: one colour per job, each with its own bloom */
+  --rf-tube-cyan: 44, 230, 226;
+  --rf-tube-pink: 247, 37, 133;
+  --rf-tube-green: 124, 255, 92;
+  --rf-tube-glow: 0 0 2px rgba(255, 255, 255, 0.9), 0 0 10px rgba(var(--rf-tube-cyan), 0.55),
+    0 0 26px rgba(var(--rf-tube-cyan), 0.3);
+
+  color: var(--rf-ink);
+  /* transparent so the fixed aurora on <body> shows through the storefront */
+  background-color: transparent;
+  background-image: none;
+}
+
+/* the old drifting pink wash would fight the aurora — one light source only */
+.rf-app .rf-glow { display: none; }
+
+/* cards: a black panel edged by a tube, not a painted surface */
+.rf-app .rf-card {
+  background: rgba(255, 255, 255, 0.028);
+  border-color: rgba(var(--rf-tube-cyan), 0.18);
+  -webkit-backdrop-filter: blur(10px) saturate(120%);
+  backdrop-filter: blur(10px) saturate(120%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    inset 0 0 28px rgba(var(--rf-tube-cyan), 0.05),
+    0 18px 44px rgba(0, 0, 0, 0.45);
+  transition: background 0.16s, border-color 0.16s, box-shadow 0.18s;
+}
+.rf-app .rf-card:hover {
+  background: rgba(var(--rf-tube-cyan), 0.06);
+  border-color: rgba(var(--rf-tube-cyan), 0.6);
+  box-shadow:
+    inset 0 0 30px rgba(var(--rf-tube-cyan), 0.12),
+    0 0 18px rgba(var(--rf-tube-cyan), 0.22),
+    0 0 44px rgba(var(--rf-tube-pink), 0.18),
+    0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+/* headings are tubes: a white core with a cyan halo */
+.rf-app .rf-board-title h1,
+.rf-app h1,
+.rf-app h2 {
+  text-shadow:
+    0 0 1px rgba(255, 255, 255, 0.75),
+    0 0 12px rgba(var(--rf-tube-cyan), 0.32),
+    0 0 34px rgba(var(--rf-tube-cyan), 0.16);
+}
+
+/* the small labels are cut into the wall, not lit */
+.rf-app .rf-card-rows span,
+.rf-app .rf-board-meta,
+.rf-app .rf-kicker {
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* ── the mint button: the one saturated object in the room ──────────────── */
+.rf-app .rf-cta {
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgba(24, 4, 56, 0.45);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 8px 26px rgba(44, 230, 226, 0.24),
+    0 8px 26px rgba(247, 37, 133, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 0.14s, box-shadow 0.18s, filter 0.14s;
+}
+.rf-app .rf-cta:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.5),
+    0 0 16px rgba(var(--rf-tube-cyan), 0.45),
+    0 12px 38px rgba(44, 230, 226, 0.38),
+    0 12px 38px rgba(247, 37, 133, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.rf-app .rf-cta:active:not(:disabled) { transform: translateY(1px); }
+.rf-app .rf-cta:disabled { filter: grayscale(0.6) brightness(0.85); opacity: 0.7; }
+
+/* ghost buttons: a thin tube outline that lights up */
+.rf-app .rf-cta.is-ghost {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(var(--rf-tube-pink), 0.45);
+  color: var(--rf-ink);
+  text-shadow: 0 0 10px rgba(var(--rf-tube-pink), 0.35);
+  box-shadow: inset 0 0 18px rgba(var(--rf-tube-pink), 0.10), 0 0 14px rgba(var(--rf-tube-pink), 0.16);
+}
+.rf-app .rf-cta.is-ghost:hover:not(:disabled) {
+  background: rgba(var(--rf-tube-pink), 0.10);
+  border-color: rgb(var(--rf-tube-pink));
+  box-shadow:
+    inset 0 0 22px rgba(var(--rf-tube-pink), 0.16),
+    0 0 22px rgba(var(--rf-tube-pink), 0.34),
+    0 0 48px rgba(var(--rf-tube-pink), 0.18);
+}
+
+/* ── mint gradient as ink: the jackpot figure, lit like a sign ──────────── */
+.rf-app .rf-jackpot-v {
+  background: linear-gradient(96deg, #C490E4 0%, #2CE6E2 42%, #F72585 88%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 0 10px rgba(var(--rf-tube-cyan), 0.45));
+}
+
+/* ── tabs: glass pill, off-white label, gradient underline when active ──── */
+.rf-app .rf-tab {
+  border-radius: 999px;
+  color: var(--rf-dim);
+  box-shadow: none;
+}
+.rf-app .rf-tab:hover { color: var(--rf-ink); background: rgba(255, 255, 255, 0.05); }
+.rf-app .rf-tab.is-on {
+  color: var(--rf-ink);
+  background: rgba(var(--rf-tube-cyan), 0.08);
+  box-shadow:
+    inset 0 -2px 0 rgb(var(--rf-tube-cyan)),
+    0 6px 18px rgba(var(--rf-tube-cyan), 0.22);
+  text-shadow: 0 0 10px rgba(var(--rf-tube-cyan), 0.5);
+}
+
+/* the cabinet is the biggest sign in the room */
+.rf-app .rf-cabinet {
+  border-radius: 20px;
+  box-shadow:
+    0 0 24px rgba(var(--rf-tube-pink), 0.22),
+    0 2px 8px rgba(0, 0, 0, 0.55),
+    0 30px 70px rgba(0, 0, 0, 0.65);
+}
+
+/* ── chrome: header, mobile rail, scrim ─────────────────────────────────── */
+.rf-app .rf-bar {
+  background: rgba(6, 7, 10, 0.62);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border-bottom: 1px solid rgba(var(--rf-tube-cyan), 0.22);
+  border-image: none;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 26px rgba(var(--rf-tube-cyan), 0.12);
+}
+
+/* status chips read as little tubes on the wall */
+.rf-app .rf-chip {
+  border-color: rgba(var(--rf-tube-cyan), 0.35);
+  text-shadow: 0 0 8px rgba(var(--rf-tube-cyan), 0.45);
+  box-shadow: 0 0 14px rgba(var(--rf-tube-cyan), 0.14);
+}
+
+.rf-app .rf-nav-btn:hover { background: rgba(255, 255, 255, 0.07); }
+
+/* the wallet sits on the mint gradient, so its label must stay white */
+.rf-app .rf-wallet,
+.rf-app .rf-wallet:hover { color: #FFFFFF; }
+
+.rf-app .rf-mobilenav {
+  background: rgba(6, 7, 10, 0.84);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.rf-app .rf-modal { background: rgba(3, 4, 7, 0.7); }
+
+/* ── brand: the marquee wordmark; screen blend eats its black field ─────── */
+.rf-app .rf-brand-logo {
+  display: block;
+  height: 34px;
+  width: auto;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 4px 16px rgba(247, 37, 133, 0.3));
+}
+
+@media (max-width: 720px) {
+  .rf-app .rf-brand-logo { height: 27px; }
+}
+
+/* ==========================================================================
+   NEON SIGNBOARD  —  the home board dressed like the lit signs in the mock:
+   a ruled LAUNCH title, four small lit tiles, pink tab underline, cyan
+   outlines on search and the time filter, red neon on errors.
+   Appended on purpose: delete this block to drop back to the plain aurora.
+   ========================================================================== */
+.rf-app .rf-board-title { flex: 1 1 420px; }
+
+/* the title is a sign, ruled off on both sides */
+.rf-app .rf-board-title h1 {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.rf-app .rf-board-title h1::before,
+.rf-app .rf-board-title h1::after {
+  content: '';
+  flex: 1 1 40px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(var(--rf-tube-cyan), 0.85));
+  box-shadow: 0 0 10px rgba(var(--rf-tube-cyan), 0.5);
+}
+.rf-app .rf-board-title h1::after {
+  background: linear-gradient(90deg, rgba(var(--rf-tube-cyan), 0.85), transparent);
+}
+
+/* tab underline is the pink tube, not a fill */
+.rf-app .rf-tab.is-on {
+  background: transparent;
+  color: #FF8FD0;
+  box-shadow: inset 0 -2px 0 rgb(var(--rf-tube-pink)), 0 8px 20px rgba(var(--rf-tube-pink), 0.22);
+  text-shadow: 0 0 12px rgba(var(--rf-tube-pink), 0.6);
+}
+.rf-app .rf-tab.is-on:hover { background: rgba(var(--rf-tube-pink), 0.08); }
+
+/* search and time filter are outlined in cyan, the way the mock outlines them */
+.rf-app .rf-search {
+  border-radius: 9px;
+  border-color: rgba(var(--rf-tube-cyan), 0.4);
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 18px rgba(var(--rf-tube-cyan), 0.06), 0 0 14px rgba(var(--rf-tube-cyan), 0.1);
+}
+.rf-app .rf-search:focus-within {
+  border-color: rgb(var(--rf-tube-cyan));
+  box-shadow: inset 0 0 20px rgba(var(--rf-tube-cyan), 0.12), 0 0 20px rgba(var(--rf-tube-cyan), 0.28);
+}
+.rf-app .rf-timefilter button {
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--rf-dim);
+}
+.rf-app .rf-timefilter button.is-on {
+  background: rgba(var(--rf-tube-cyan), 0.10);
+  border-color: rgb(var(--rf-tube-cyan));
+  color: #2CE6E2;
+  text-shadow: 0 0 10px rgba(var(--rf-tube-cyan), 0.55);
+  box-shadow: 0 0 16px rgba(var(--rf-tube-cyan), 0.2);
+}
+
+/* errors burn red, like a broken tube */
+.rf-app .rf-err.is-block {
+  border-color: rgba(255, 77, 125, 0.6);
+  background: rgba(255, 77, 125, 0.07);
+  color: #FF8FA8;
+  box-shadow: inset 0 0 24px rgba(255, 77, 125, 0.1), 0 0 22px rgba(255, 77, 125, 0.22);
+  text-shadow: 0 0 10px rgba(255, 77, 125, 0.4);
+}
+
+/* the PLAY trigger is the magenta sign of the whole page */
+.rf-app .rf-play {
+  border-radius: 14px;
+  background: linear-gradient(180deg, #FF3FA4 0%, #C5107E 100%);
+}
+.rf-app .rf-play:not(.is-draw):not(.is-win) {
+  box-shadow:
+    0 0 20px rgba(var(--rf-tube-pink), 0.45),
+    0 10px 30px rgba(var(--rf-tube-pink), 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+/* the draw/win states own their own glow, so leave their shadows alone */
+.rf-app .rf-play:not(.is-draw):not(.is-win):hover {
+  box-shadow:
+    0 0 26px rgba(var(--rf-tube-pink), 0.6),
+    0 0 60px rgba(var(--rf-tube-pink), 0.3),
+    0 12px 34px rgba(var(--rf-tube-pink), 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* ── header: the wordmark fills the bar, the wallet sits hard right ─────── */
+.rf-app .rf-bar-inner { height: 68px; }
+.rf-app .rf-brand,
+.rf-app .rf-brand:hover { align-self: stretch; height: 100%; display: flex; align-items: center; }
+.rf-app .rf-brand-logo {
+  height: 58px;
+  width: auto;
+  max-width: 46vw;
+  object-fit: contain;
+  object-position: left center;
+}
+.rf-app .rf-bar-right { margin-left: auto; }
+
+/* phones: the bar keeps its two rows — wordmark, then the wallet under the
+   floating PLAY RAFFLE pill — so the wallet stays inside the header instead of
+   hanging below it. The bar's height must follow the wrapped rows; a fixed
+   height here clips row two out of the bar and leaves it floating. */
+@media (max-width: 720px) {
+  .rf-app .rf-bar-inner {
+    height: auto;
+    min-height: 52px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    row-gap: 0;
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+  .rf-app .rf-brand { align-self: center; height: auto; }
+  .rf-app .rf-brand-logo { height: 36px; }
+  /* keep the wallet on the same row as the wordmark so no empty space
+     sits under the casino logo */
+  .rf-app .rf-bar-right {
+    width: auto;
+    margin-left: auto;
+    justify-content: flex-end;
+  }
+}
+
+/* ── LAUNCH is a lit pill, not a heading ────────────────────────────────── */
+.rf-app .rf-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--rf-tube-green), 0.55);
+  background: linear-gradient(180deg, rgba(var(--rf-tube-green), 0.18), rgba(var(--rf-tube-green), 0.05));
+  color: #EAFEE4;
+  font-family: var(--rf-display);
+  font-size: clamp(16px, 2vw, 20px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    0 0 18px rgba(var(--rf-tube-green), 0.26),
+    inset 0 0 22px rgba(var(--rf-tube-green), 0.12);
+  text-shadow: 0 0 12px rgba(var(--rf-tube-green), 0.7);
+  transition: background 0.15s, box-shadow 0.18s, transform 0.14s;
+}
+.rf-app .rf-launch-btn:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, rgba(var(--rf-tube-green), 0.3), rgba(var(--rf-tube-green), 0.1));
+  box-shadow:
+    0 0 26px rgba(var(--rf-tube-green), 0.45),
+    0 0 60px rgba(var(--rf-tube-green), 0.2),
+    inset 0 0 26px rgba(var(--rf-tube-green), 0.18);
+}
+.rf-app .rf-launch-btn:active { transform: translateY(1px); }
+.rf-app .rf-launch-btn:focus-visible {
+  outline: 2px solid rgb(var(--rf-tube-green));
+  outline-offset: 3px;
+}
+/* the ruled sign around the pill is now too wide — let the pill stand alone */
+.rf-app .rf-board-title h1::before,
+.rf-app .rf-board-title h1::after { display: none; }
+
+/* ── desktop bisect: tabs over the list on the left, callouts on the right ─ */
+@media (min-width: 1101px) {
+  .rf-app .rf-board-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    column-gap: clamp(16px, 2vw, 24px);
+    align-items: start;
+  }
+  .rf-app .rf-board-head,
+  .rf-app .rf-err { grid-column: 1 / -1; }
+  .rf-app .rf-board-bar { grid-column: 1; }
+  .rf-app .rf-board-split { display: contents; }
+  .rf-app .rf-board-coins { grid-column: 1; }
+  .rf-app .rf-board-callouts {
+    grid-column: 2;
+    grid-row: 2 / span 3;
+    position: sticky;
+    top: 84px;
+    max-height: calc(100vh - 108px);
+    overflow: auto;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   §6.72 — LAUNCH LANE + FUNNEL VIEW (2026-12-15)
+
+   PLAY CASINO now sits in the Launch lane, beside the LAUNCH button, with the
+   FUNNEL VIEW button under it. The right rail column is gone, so the board
+   takes the full width. On phones the lane's tray stays hidden; the app-level
+   host and bottom nav keep the PLAY entry points.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.rf-launch-lane {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.rf-lane-play {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 1 232px;
+  width: 232px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rf-lane-play .rf-tray {
+  position: static;
+  width: 100%;
+  justify-self: auto;
+}
+
+.rf-funnel-btn {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(44, 230, 226, 0.35);
+  background: rgba(12, 5, 24, 0.6);
+  color: #2CE6E2;
+  font-family: var(--rf-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.16s var(--rf-ease), box-shadow 0.16s var(--rf-ease),
+    transform 0.16s var(--rf-ease);
+}
+
+.rf-funnel-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(44, 230, 226, 0.7);
+  box-shadow: 0 0 18px rgba(44, 230, 226, 0.25);
+}
+
+.rf-funnel-btn:focus-visible {
+  outline: 2px solid var(--rf-accent);
+  outline-offset: 3px;
+}
+
+.rf-funnel-vote {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.rf-funnel-vote h4 {
+  margin: 0 0 6px;
+  font-family: var(--rf-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rf-ink);
+}
+
+.rf-funnel-vote p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--rf-dim);
+}
+
+.rf-funnel-coins {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rf-line);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.rf-funnel-coins h4 {
+  margin: 0 0 8px;
+  font-family: var(--rf-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rf-ink);
+}
+
+.rf-funnel-coins ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.rf-funnel-coins li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rf-line);
+}
+
+.rf-funnel-coins li:last-child {
+  border-bottom: 0;
+}
+
+.rf-funnel-coin-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rf-funnel-coin-id strong {
+  font-family: var(--rf-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rf-ink);
+}
+
+.rf-funnel-coin-id em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--rf-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rf-funnel-coin-mcap {
+  flex: 0 0 auto;
+  font-family: var(--rf-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-ink);
+}
+
+.rf-funnel-coin-mcap em {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--rf-faint);
+}
+
+.rf-funnel-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--rf-dim);
+}
+
+.rf-funnel-vote p.rf-funnel-vote-meta {
+  margin: 0 0 4px;
+  font-family: var(--rf-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--rf-ink);
+}
+
+.rf-funnel-vote p.rf-funnel-vote-error {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: #ff8f8f;
+  word-break: break-word;
+}
+
+.rf-funnel-coin-votes {
+  font-family: var(--rf-mono);
+  font-size: 10px;
+  color: var(--rf-accent, #ff4fd8);
+}
+
+.rf-funnel-vote-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.rf-funnel-vote-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rf-line);
+}
+
+.rf-funnel-vote-list li:last-child {
+  border-bottom: 0;
+}
+
+.rf-funnel-vote-btn {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rf-accent, #ff4fd8);
+  background: rgba(255, 79, 216, 0.12);
+  color: var(--rf-ink);
+  font-family: var(--rf-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.rf-funnel-vote-btn:hover:not(:disabled) {
+  background: rgba(255, 79, 216, 0.24);
+}
+
+.rf-funnel-vote-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* the Launch lane keeps the LAUNCH pill on one row with the PLAY column */
+.rf-launch-lane .rf-board-title {
+  flex: 0 0 auto;
+}
+
+/* Phones and tablets: the lane keeps the same PLAY CASINO trigger and FUNNEL
+   VIEW button. The app-level host still owns the drawer (it sits outside
+   `.rf-main`'s z-index stack); its floating pill and the lane's empty parked
+   face are hidden on the board, so there is still one visible trigger. */
+@media (max-width: 900px) {
+  .rf-app .rf-launch-lane .rf-lane-play .rf-tray.rf-tray {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    right: auto;
+    z-index: auto;
+  }
+
+  .rf-app .rf-lane-play .rf-tray-back {
+    display: none;
+  }
+
+  /* open, the host outside `.rf-main` owns the one full-screen drawer */
+  .rf-app .rf-launch-lane .rf-lane-play .rf-tray.rf-tray.is-open {
+    display: none;
+  }
+
+  .rf-app .rf-tray-host.is-board .rf-tray:not(.is-open) {
+    display: none;
+  }
+
+  .rf-app .rf-lane-play .rf-play {
+    animation: none;
+  }
+
+  .rf-launch-lane {
+    gap: 10px;
+    flex-wrap: nowrap;
+    justify-content: space-between !important;
+    width: 100% !important;
+  }
+
+  .rf-lane-play {
+    margin-left: auto !important;
+    width: auto !important;
+    max-width: max-content !important;
+    align-items: flex-end !important;
+  }
+
+  .rf-funnel-btn {
+    width: auto !important;
+    min-width: 110px;
+  }
+
+  .rf-launch-lane .rf-launch-btn {
+    padding: 8px 16px;
+    font-size: clamp(14px, 2vw, 20px);
+  }
+
+  .rf-lane-play {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  /* no floating pill on the board, so the header needs no reserved gutter */
+  .rf-app:has(> .rf-tray-host.is-board) .rf-bar-inner {
+    padding-right: 24px;
+  }
+}
+
+/* §6.81 — FUNNEL CHAT */
+.rf-funnel-chat {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rf-line);
+  background: rgba(255, 255, 255, 0.02);
+}
+.rf-funnel-chat h4 {
+  margin: 0 0 8px;
+  font-family: var(--rf-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rf-ink);
+}
+.rf-funnel-chat-body {
+  display: flex;
+  gap: 10px;
+  min-height: 220px;
+}
+.rf-funnel-chat-users {
+  flex: 0 0 120px;
+  border-right: 1px solid var(--rf-line);
+  padding-right: 8px;
+  overflow-y: auto;
+  max-height: 260px;
+}
+.rf-funnel-chat-users-title {
+  font-family: var(--rf-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--rf-faint);
+  margin-bottom: 6px;
+}
+.rf-funnel-chat-users ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rf-funnel-chat-users li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.rf-funnel-chat-user {
+  background: transparent;
+  border: 0;
+  color: var(--rf-ink);
+  font-family: var(--rf-mono);
+  font-size: 10px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+  text-align: left;
+}
+.rf-funnel-chat-user.is-active {
+  background: rgba(255, 79, 216, 0.18);
+  color: var(--rf-accent, #ff4fd8);
+}
+.rf-funnel-chat-user:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.rf-funnel-chat-block {
+  background: transparent;
+  border: 0;
+  color: var(--rf-faint);
+  font-family: var(--rf-mono);
+  font-size: 8.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.rf-funnel-chat-block:hover {
+  color: #ff8f8f;
+}
+.rf-funnel-chat-users li.is-blocked .rf-funnel-chat-user {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+.rf-funnel-chat-back {
+  margin-top: 8px;
+  background: transparent;
+  border: 1px solid var(--rf-line);
+  color: var(--rf-dim);
+  font-family: var(--rf-mono);
+  font-size: 9px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  width: 100%;
+}
+.rf-funnel-chat-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rf-funnel-chat-header {
+  font-family: var(--rf-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--rf-accent, #ff4fd8);
+  margin-bottom: 6px;
+}
+.rf-funnel-chat-messages {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--rf-line);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.2);
+}
+.rf-funnel-chat-msg {
+  display: flex;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.rf-funnel-chat-msg.is-mine {
+  justify-content: flex-end;
+}
+.rf-funnel-chat-from {
+  font-family: var(--rf-mono);
+  font-size: 9.5px;
+  color: var(--rf-faint);
+  flex: 0 0 auto;
+}
+.rf-funnel-chat-text {
+  color: var(--rf-ink);
+  word-break: break-word;
+}
+.rf-funnel-chat-composer {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.rf-funnel-chat-composer input {
+  flex: 1 1 auto;
+  background: rgba(12, 5, 24, 0.6);
+  border: 1px solid var(--rf-line);
+  border-radius: 8px;
+  color: var(--rf-ink);
+  font-family: var(--rf-mono);
+  font-size: 11px;
+  padding: 6px 8px;
+  outline: none;
+}
+.rf-funnel-chat-composer button {
+  background: rgba(255, 79, 216, 0.18);
+  border: 1px solid var(--rf-accent, #ff4fd8);
+  color: var(--rf-ink);
+  font-family: var(--rf-mono);
+  font-size: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.rf-funnel-chat-composer button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* §6.82 — FUNNEL VIEW REDESIGN */
+.rf-funnel-head { display: flex; align-items: center; justify-content: space-between; }
+.rf-funnel-title-row { display: flex; align-items: center; gap: 8px; }
+.rf-funnel-symbols { display: flex; align-items: center; gap: 4px; }
+.rf-funnel-symbol { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--rf-line); background: rgba(255,255,255,0.03); font-size: 12px; line-height: 1; cursor: default; }
+.rf-funnel-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; display: inline-block; box-shadow: 0 0 8px #34d399; }
+.rf-funnel-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
+@media (max-width: 720px) { .rf-funnel-columns { grid-template-columns: 1fr; } }
+.rf-funnel-col { border: 1px solid var(--rf-line); border-radius: 12px; padding: 10px; background: rgba(255,255,255,0.02); }
+.rf-funnel-col h4 { margin: 0 0 8px; font-family: var(--rf-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--rf-ink); display: flex; align-items: center; gap: 6px; }
+.rf-funnel-icon { font-size: 12px; }
+.rf-funnel-voted ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rf-funnel-voted li { display: grid; grid-template-columns: 20px 1fr auto auto; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--rf-line); }
+.rf-funnel-voted li:last-child { border-bottom: 0; }
+.rf-funnel-rownum { font-family: var(--rf-mono); font-size: 10px; color: var(--rf-faint); }
+.rf-funnel-votebar-wrap { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rf-funnel-votecount { font-family: var(--rf-mono); font-size: 9.5px; color: var(--rf-dim); }
+.rf-funnel-votebar { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; }
+.rf-funnel-votebar-fill { height: 100%; background: linear-gradient(90deg, #a855f7, #2CE6E2); border-radius: 999px; }
+.rf-funnel-change { font-family: var(--rf-mono); font-size: 9.5px; font-weight: 700; }
+.rf-funnel-change.up { color: #34d399; }
+.rf-funnel-change.down { color: #ff8f8f; }
+.rf-funnel-coinbadge { display: flex; align-items: center; gap: 6px; font-family: var(--rf-mono); font-size: 10.5px; color: var(--rf-ink); }
+.rf-funnel-avatar { width: 18px; height: 18px; border-radius: 50%; flex: 0 0 auto; }
+.rf-funnel-avatar.sm { width: 16px; height: 16px; }
+.rf-funnel-tablewrap { overflow-x: auto; }
+.rf-funnel-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.rf-funnel-table th { text-align: left; font-family: var(--rf-mono); font-size: 9.5px; letter-spacing: 0.08em; color: var(--rf-faint); padding: 6px 4px; border-bottom: 1px solid var(--rf-line); }
+.rf-funnel-table td { padding: 6px 4px; border-bottom: 1px solid var(--rf-line); color: var(--rf-ink); vertical-align: middle; }
+.rf-funnel-table tr:last-child td { border-bottom: 0; }
+.rf-funnel-coin-cell { display: flex; align-items: center; gap: 6px; }
+.rf-funnel-coin-cell strong { font-family: var(--rf-mono); font-size: 10.5px; display: block; }
+.rf-funnel-coin-cell em { font-style: normal; font-size: 9px; color: var(--rf-faint); }
+.rf-funnel-votes-cell { display: flex; align-items: center; gap: 6px; }
+.rf-funnel-vote-btn.small { padding: 3px 8px; font-size: 9px; }
+.rf-funnel-spark { width: 40px; height: 16px; flex: 0 0 auto; }
+.rf-funnel-vote-error { color: #ff8f8f; font-size: 11.5px; margin: 8px 0 0; word-break: break-word; }
+
+/* bottom chat (fixed to the bottom of the funnel view) */
+.rf-funnel-bottom { margin-top: 0; flex: 0 0 auto; }
+.rf-funnel-chatwrap { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.rf-funnel-chatpanel {
+  border: 1px solid var(--rf-line); border-radius: 12px; padding: 10px;
+  background: rgba(255,255,255,0.02); display: flex; flex-direction: column;
+  height: 240px; max-height: 40vh;
+}
+.rf-funnel-chathead, .rf-funnel-usershead { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-family: var(--rf-mono); font-size: 10.5px; color: var(--rf-ink); }
+.rf-funnel-chathead strong, .rf-funnel-usershead strong { letter-spacing: 0.08em; text-transform: uppercase; }
+.rf-funnel-status { font-size: 9.5px; color: var(--rf-dim); display: inline-flex; align-items: center; gap: 4px; }
+.rf-funnel-users-pop { position: relative; margin-left: auto; }
+.rf-funnel-users-toggle { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 6px; cursor: pointer; font-family: var(--rf-mono); }
+.rf-funnel-users-toggle:hover, .rf-funnel-users-toggle.is-open { color: var(--rf-ink); border-color: var(--rf-line); background: rgba(255,255,255,0.04); }
+.rf-funnel-caret { font-size: 8px; }
+.rf-funnel-usersmenu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 5;
+  width: 260px; max-width: 78vw; padding: 8px;
+  border: 1px solid var(--rf-line-strong); border-radius: 10px;
+  background: var(--rf-surface);
+  box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+}
+.rf-funnel-userempty { font-family: var(--rf-mono); font-size: 10px; color: var(--rf-dim); padding: 4px 6px; }
+.rf-funnel-chatmsgs { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 6px; border: 1px solid var(--rf-line); border-radius: 8px; background: rgba(0,0,0,0.2); }
+.rf-funnel-chatmsg { display: flex; gap: 6px; align-items: flex-start; }
+.rf-funnel-chatmsg.is-mine { justify-content: flex-end; }
+.rf-funnel-chatmsg-body { max-width: 80%; }
+.rf-funnel-chatmsg-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.rf-funnel-chataddr { font-family: var(--rf-mono); font-size: 9.5px; color: var(--rf-faint); }
+.rf-funnel-chattag { font-family: var(--rf-mono); font-size: 8.5px; padding: 1px 5px; border-radius: 999px; background: rgba(44,230,226,0.15); color: #2CE6E2; }
+.rf-funnel-chattext { font-size: 11.5px; color: var(--rf-ink); word-break: break-word; }
+.rf-funnel-chatcomposer { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.rf-funnel-chaticon { background: transparent; border: 0; cursor: pointer; font-size: 14px; }
+.rf-funnel-chatcomposer input { flex: 1 1 auto; background: rgba(12,5,24,0.6); border: 1px solid var(--rf-line); border-radius: 8px; color: var(--rf-ink); font-family: var(--rf-mono); font-size: 11px; padding: 6px 8px; outline: none; }
+.rf-funnel-chatsend { background: rgba(44,230,226,0.18); border: 1px solid #2CE6E2; color: var(--rf-ink); font-family: var(--rf-mono); font-size: 10px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.rf-funnel-chatsend:disabled { opacity: 0.4; cursor: not-allowed; }
+.rf-funnel-chatback { margin-top: 6px; background: transparent; border: 1px solid var(--rf-line); color: var(--rf-dim); font-family: var(--rf-mono); font-size: 9px; padding: 4px 6px; border-radius: 6px; cursor: pointer; align-self: flex-start; }
+.rf-funnel-userfilter { display: flex; align-items: center; gap: 6px; border: 1px solid var(--rf-line); border-radius: 8px; padding: 4px 8px; margin-bottom: 6px; background: rgba(12,5,24,0.6); }
+.rf-funnel-userfilter input { flex: 1 1 auto; background: transparent; border: 0; color: var(--rf-ink); font-family: var(--rf-mono); font-size: 10px; outline: none; }
+.rf-funnel-userlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; max-height: 160px; }
+.rf-funnel-userlist li { display: flex; align-items: center; gap: 6px; }
+.rf-funnel-userrow { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; background: transparent; border: 0; color: var(--rf-ink); font-family: var(--rf-mono); font-size: 10px; cursor: pointer; padding: 4px 6px; border-radius: 6px; text-align: left; }
+.rf-funnel-userrow.is-active { background: rgba(255,79,216,0.18); color: var(--rf-accent, #ff4fd8); }
+.rf-funnel-username { flex: 1 1 auto; }
+.rf-funnel-userstatus { font-size: 9px; color: #34d399; }
+.rf-funnel-vip { font-size: 8.5px; padding: 1px 5px; border-radius: 999px; background: rgba(168,85,247,0.18); color: #c084fc; }
+.rf-funnel-blockbtn { background: transparent; border: 0; color: var(--rf-faint); font-family: var(--rf-mono); font-size: 8.5px; cursor: pointer; padding: 2px 4px; }
+.rf-funnel-blockbtn:hover { color: #ff8f8f; }
+.rf-funnel-userlist li.is-blocked .rf-funnel-userrow { text-decoration: line-through; opacity: 0
+}
+
+/* §6.83 — FUNNEL VIEW FULL WINDOW */
+.rf-drawer.rf-funnel-view {
+  border: 1px solid rgba(44, 230, 226, 0.35);
+  top: 50%;
+  left: 50%;
+  right: auto;
+  height: min(92vh, 900px);
+  width: min(1180px, 96vw);
+  transform: translate(-50%, -50%);
+  border-left: 1px solid var(--rf-line-strong);
+  border-radius: 16px;
+  box-shadow: 0 40px 120px rgba(0,0,0,0.7);
+  animation: rf-fade 0.2s var(--rf-ease);
+  overflow: hidden;
+}
+@keyframes rf-fade { from { opacity: 0; transform: translate(-50%, -48%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+
+/* §6.84 — FUNNEL VIEW MOBILE */
+@media (max-width: 720px) {
+  .rf-drawer.rf-funnel-view {
+    top: 0;
+    left: 0;
+    transform: none;
+    width: 100vw;
+    height: 100vh;
+    border-radius: 0;
+    padding: 8px 10px;
+  }
+  .rf-drawer-head { margin-bottom: 2px; }
+  .rf-drawer-head h3 { font-size: 14px; }
+  .rf-funnel-columns { grid-template-columns: 1fr; }
+  .rf-funnel-table { font-size: 10px; }
+  .rf-funnel-table th, .rf-funnel-table td { padding: 4px 2px; }
+  .rf-funnel-symbol { width: 20px; height: 20px; font-size: 11px; }
+  .rf-funnel-chatpanel { height: 210px; max-height: 38vh; }
+  .rf-funnel-userlist { max-height: 140px; }
+  .rf-funnel-voted li { grid-template-columns: 16px 1fr auto; }
+  .rf-funnel-voted li .rf-funnel-change { display: none; }
 }

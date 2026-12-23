@@ -14,27 +14,34 @@ import {
   RANSOME_VAULT_ADDRESS,
   X_LOCK_VAULT_ADDRESS,
   REQUIRED_X_LOCK,
+  FUNNEL_MARKET_ADDRESS,
 } from './robinhood-config';
 import { ERC20_ABI, XLOCK_VAULT_ABI, RANSOME_GAME_ABI, RANSOME_VAULT_ABI, TEST_X_TOKEN_ABI } from './game-abi';
+import { FUNNEL_MARKET_ABI } from './funnel-abi';
+import { Eip1193Provider, getActiveProvider, setActiveProvider } from './evm-wallets';
 
 /** USD value of one ticket, 8 decimals — mirrors RansomeGame.TICKET_PRICE_USD. */
-const TICKET_USD_FULL = 50_000_000n;    // $0.50
-const TICKET_USD_DISCOUNT = 25_000_000n; // $0.25 with 1,000 tokens locked
+const TICKET_USD = 50_000_000n; // $0.50, flat for every wallet
+/** 6-dp mirror of TICKET_USD for the stablecoin rails (RansomeGame.stablecoinTicketPrice). */
+const TICKET_USD_STABLE = 500_000n;
 
 /**
  * Tokens owed for ONE ticket at a given USD price, rounded UP.
  * Mirrors RansomeGame.ticketTokens exactly — the contract is the source of truth.
  */
-export function tokensPerTicket(price8: bigint, discounted: boolean): bigint {
+export function tokensPerTicket(price8: bigint): bigint {
   if (price8 <= 0n) return 0n;
-  const usd = discounted ? TICKET_USD_DISCOUNT : TICKET_USD_FULL;
-  return (usd * 10n ** 18n + price8 - 1n) / price8;
+  return (TICKET_USD * 10n ** 18n + price8 - 1n) / price8;
 }
 
 export function useEvmWallet() {
   const [address, setAddress] = useState<`0x${string}` | null>(null);
   const [chainId, setChainId] = useState<number | null>(null);
   const [connecting, setConnecting] = useState(false);
+  /** Last connect failure, for the picker to show instead of failing silently. */
+  const [connectError, setConnectError] = useState<string | null>(null);
+  /** Bumped when the player picks a different wallet, so listeners re-attach. */
+  const [providerVersion, setProviderVersion] = useState(0);
   
   const [ethBalance, setEthBalance] = useState<string>('0');
   const [usdgBalance, setUsdgBalance] = useState<string>('0');
@@ -43,10 +50,11 @@ export function useEvmWallet() {
   const [xBalance, setXBalance] = useState<string>('0');
   const [vaultXBalance, setVaultXBalance] = useState<string>('0');
   const [lockedXAmount, setLockedXAmount] = useState<string>('0');
-  // Tokens needed for the discount, read from the vault. USD-denominated on-chain
-  // when a price source is wired, so it is a number that moves — never hardcode it.
+  // Lock requirement + lock state, read from the vault. The lock no longer
+  // changes the ticket price — it fuels the jackpot and earns yield — so this is
+  // shown as status only.
   const [requiredLock, setRequiredLock] = useState<number>(REQUIRED_X_LOCK);
-  const [isDiscountEligible, setIsDiscountEligible] = useState<boolean>(false);
+  const [isLockEligible, setIsLockEligible] = useState<boolean>(false);
   const [yieldBalance, setYieldBalance] = useState<string>('0');
   // Prize-token USD price (8 dp) read from the game contract. 0 = unset → the
   // token rail refuses to mint rather than charging a wrong amount.
@@ -55,22 +63,63 @@ export function useEvmWallet() {
   const [unlockTimestamp, setUnlockTimestamp] = useState<number>(0);
 
   // Connect EVM wallet
-  const connect = async () => {
-    if (typeof window === 'undefined' || !(window as any).ethereum) {
-      alert('Please install an EVM wallet (MetaMask, Rabby, Coinbase Wallet) to connect.');
+  //
+  // Same trigger as the Pons app: the account PERMISSION request fires first,
+  // because a bare `eth_requestAccounts` returns silently when the site was
+  // already authorised — the button then looks dead. `wallet_requestPermissions`
+  // always surfaces the wallet's account picker. Wallets that don't implement it
+  // (code 4200) fall through to `eth_requestAccounts`, and a user rejection
+  // (4001) stops the flow without an alert.
+  //
+  // `let provider` is the wallet chosen in the picker. Everything after this
+  // point — writes, chain switches, listeners — talks to that wallet and not to
+  // `window.ethereum`, which is whichever extension won the injection race.
+  const connect = async (provider?: Eip1193Provider) => {
+    const eth = provider ?? getActiveProvider();
+    if (!eth) {
+      alert('No EVM wallet found. Install MetaMask, Phantom, Rabby or Coinbase Wallet, then reload.');
       return;
     }
+    setActiveProvider(eth);
+    setProviderVersion((v) => v + 1);
+    setConnectError(null);
     try {
       setConnecting(true);
-      const accounts = await (window as any).ethereum.request({ method: 'eth_requestAccounts' });
+      try {
+        await eth.request({
+          method: 'wallet_requestPermissions',
+          params: [{ eth_accounts: {} }],
+        });
+      } catch (permErr: any) {
+        if (permErr?.code === 4001) return; // the player closed the wallet
+        // 4200 / anything else: the wallet has no permission API — keep going
+      }
+      const accounts = await eth.request({ method: 'eth_requestAccounts' });
       if (accounts && accounts[0]) {
         setAddress(accounts[0]);
       }
-      const currentChain = await (window as any).ethereum.request({ method: 'eth_chainId' });
+      const currentChain = await eth.request({ method: 'eth_chainId' });
       const currentChainNum = parseInt(currentChain, 16);
       setChainId(currentChainNum);
+      // A connected wallet on the wrong chain cannot mint: put it on the game's
+      // chain the moment it lands, the way Pons pins Robinhood Chain.
+      if (currentChainNum !== ROBINHOOD_CHAIN_ID) await switchNetwork(ROBINHOOD_CHAIN_ID);
+
+      // Local harness only (`NEXT_PUBLIC_LOCAL_FAUCET`): a wallet that is new to
+      // the node has no ETH and no test token, so it could never buy a ticket.
+      // The route refuses to run on any chain but 31337 over loopback.
+      if (process.env.NEXT_PUBLIC_LOCAL_FAUCET === 'true' && ROBINHOOD_CHAIN_ID === 31337 && accounts?.[0]) {
+        fetch('/api/dev/faucet', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ address: accounts[0] }),
+        }).catch(() => {});
+      }
     } catch (err: any) {
-      console.error('Wallet connection failed:', err);
+      if (err?.code !== 4001) {
+        console.error('Wallet connection failed:', err);
+        setConnectError(err?.shortMessage || err?.message || 'The wallet refused the connection.');
+      }
     } finally {
       setConnecting(false);
     }
@@ -82,12 +131,13 @@ export function useEvmWallet() {
 
   // Switch to any supported EVM chain
   const switchNetwork = async (targetChainId: number = ROBINHOOD_CHAIN_ID) => {
-    if (typeof window === 'undefined' || !(window as any).ethereum) return;
+    const eth = getActiveProvider();
+    if (!eth) return;
     const targetChain = SUPPORTED_EVM_CHAINS[targetChainId];
     if (!targetChain) return;
 
     try {
-      await (window as any).ethereum.request({
+      await eth.request({
         method: 'wallet_switchEthereumChain',
         params: [{ chainId: `0x${targetChainId.toString(16)}` }],
       });
@@ -95,7 +145,7 @@ export function useEvmWallet() {
     } catch (switchError: any) {
       if (switchError.code === 4902 || switchError?.data?.originalError?.code === 4902) {
         try {
-          await (window as any).ethereum.request({
+          await eth.request({
             method: 'wallet_addEthereumChain',
             params: [
               {
@@ -117,10 +167,11 @@ export function useEvmWallet() {
 
   // Refresh balances
   const refreshBalances = useCallback(async () => {
-    if (!address || typeof window === 'undefined' || !(window as any).ethereum) return;
+    const eth = getActiveProvider();
+    if (!address || !eth) return;
     try {
       // 0. ETH Balance
-      const rawEth = await (window as any).ethereum.request({
+      const rawEth = await eth.request({
         method: 'eth_getBalance',
         params: [address, 'latest'],
       });
@@ -196,7 +247,7 @@ export function useEvmWallet() {
           functionName: 'isDiscountEligible',
           args: [address],
         });
-        setIsDiscountEligible(eligible);
+        setIsLockEligible(eligible);
 
         try {
           const req = await (evmPublicClient as any).readContract({
@@ -247,24 +298,57 @@ export function useEvmWallet() {
     }
   }, [address, refreshBalances]);
 
-  // Dev mode: Free faucet (mints 5,000 Test X)
+  // Stay connected across a reload and follow the wallet when the player
+  // switches account or network inside it — otherwise the page keeps showing an
+  // address the wallet no longer signs with (and the mint reverts).
+  useEffect(() => {
+    const eth = getActiveProvider();
+    if (!eth) return;
+
+    let alive = true;
+    eth
+      .request({ method: 'eth_accounts' })
+      .then(async (accounts: string[]) => {
+        if (!alive || !accounts?.[0]) return;
+        setAddress(accounts[0] as `0x${string}`);
+        try {
+          setChainId(parseInt(await eth.request({ method: 'eth_chainId' }), 16));
+        } catch {
+          /* chain id is display-only here */
+        }
+      })
+      .catch(() => {});
+
+    const onAccounts = (accounts: string[]) => setAddress((accounts?.[0] as `0x${string}`) ?? null);
+    const onChain = (hex: string) => setChainId(parseInt(hex, 16));
+    eth.on?.('accountsChanged', onAccounts);
+    eth.on?.('chainChanged', onChain);
+    return () => {
+      alive = false;
+      eth.removeListener?.('accountsChanged', onAccounts);
+      eth.removeListener?.('chainChanged', onChain);
+    };
+    // Re-run when the player picks a different wallet: the old wallet's events
+    // must stop driving the UI the moment the new one is chosen.
+  }, [providerVersion]);
+
+  // Dev mode: free faucet. It goes through `/api/dev/faucet` rather than the
+  // token's own `faucet()`, because a wallet with 0 ETH on 31337 cannot pay gas
+  // for that call — the route impersonates the local holder, sends gas ETH and
+  // the ticket-sized token balance, and is a 404 off the local harness (§6.67).
   const claimTestXFaucet = async () => {
     if (!address || typeof window === 'undefined') throw new Error('Wallet not connected');
-    const walletClient = createWalletClient({
-      chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
-    });
 
-    const tx = await (walletClient as any).writeContract({
-      account: address,
-      address: X_TOKEN_ADDRESS,
-      abi: TEST_X_TOKEN_ABI,
-      functionName: 'faucet',
-      chain: ROBINHOOD_CHAIN,
+    const res = await fetch('/api/dev/faucet', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ address }),
     });
-    await (evmPublicClient as any).waitForTransactionReceipt({ hash: tx });
+    const body = (await res.json().catch(() => ({}))) as { hash?: string; tokens?: string; error?: string };
+    if (!res.ok) throw new Error(body.error || 'The local faucet is not available');
+
     await refreshBalances();
-    return tx;
+    return body.hash as `0x${string}`;
   };
 
   // Dev mode: Mint Test X with Test ETH
@@ -272,7 +356,7 @@ export function useEvmWallet() {
     if (!address || typeof window === 'undefined') throw new Error('Wallet not connected');
     const walletClient = createWalletClient({
       chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
+      transport: custom(getActiveProvider() as any),
     });
 
     const tx = await (walletClient as any).writeContract({
@@ -293,7 +377,7 @@ export function useEvmWallet() {
     if (!address || typeof window === 'undefined') throw new Error('Wallet not connected');
     const walletClient = createWalletClient({
       chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
+      transport: custom(getActiveProvider() as any),
     });
 
     const parsedAmount = parseUnits(amount.toString(), 18);
@@ -324,7 +408,7 @@ export function useEvmWallet() {
     if (!address || typeof window === 'undefined') throw new Error('Wallet not connected');
     const walletClient = createWalletClient({
       chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
+      transport: custom(getActiveProvider() as any),
     });
 
     const tx = await (walletClient as any).writeContract({
@@ -343,7 +427,7 @@ export function useEvmWallet() {
     if (!address || typeof window === 'undefined') throw new Error('Wallet not connected');
     const walletClient = createWalletClient({
       chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
+      transport: custom(getActiveProvider() as any),
     });
 
     const tx = await (walletClient as any).writeContract({
@@ -362,7 +446,7 @@ export function useEvmWallet() {
     if (!address || typeof window === 'undefined') throw new Error('Wallet not connected');
     const walletClient = createWalletClient({
       chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
+      transport: custom(getActiveProvider() as any),
     });
 
     const tx = await (walletClient as any).writeContract({
@@ -386,10 +470,12 @@ export function useEvmWallet() {
   const resolveMintIds = async (count: number): Promise<{ sessionId: bigint; deviceIds: number[] } | null> => {
     if (!address) return null;
     try {
+      // Minted tickets belong to the open session: the waiting round, or the
+      // next round while the current one draws.
       const sessionId = BigInt(await (evmPublicClient as any).readContract({
         address: RANSOME_GAME_ADDRESS,
         abi: RANSOME_GAME_ABI,
-        functionName: 'currentSessionId',
+        functionName: 'openSessionId',
       }));
       const total = Number(await (evmPublicClient as any).readContract({
         address: RANSOME_GAME_ADDRESS,
@@ -428,7 +514,7 @@ export function useEvmWallet() {
     
     const walletClient = createWalletClient({
       chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
+      transport: custom(getActiveProvider() as any),
     });
 
     // The board goes on-chain IN THE CLEAR, not as a hash. The contract checks
@@ -444,8 +530,8 @@ export function useEvmWallet() {
 
     // 1. Direct X Token Minting (Robinhood Chain)
     if (tokenSymbol === 'X') {
-      // USD-denominated ticket: tokens owed = $0.50 (or $0.25) / tokenPriceInUsd.
-      const perTicket = tokensPerTicket(tokenPriceInUsd, isDiscountEligible);
+      // USD-denominated ticket: tokens owed = $0.50 / tokenPriceInUsd.
+      const perTicket = tokensPerTicket(tokenPriceInUsd);
       if (perTicket === 0n) {
         throw new Error('Ticket price not set on chain — authority must call setTokenPriceInUsd first');
       }
@@ -482,8 +568,7 @@ export function useEvmWallet() {
       USDT: USDT_ADDRESS,
     };
     const tokenAddress = tokenMap[tokenSymbol];
-    const priceRaw = isDiscountEligible ? 250_000n : 500_000n;
-    const totalPayment = priceRaw * BigInt(count);
+    const totalPayment = TICKET_USD_STABLE * BigInt(count);
 
     const approveTx = await (walletClient as any).writeContract({
       account: address,
@@ -521,7 +606,7 @@ export function useEvmWallet() {
     const sessionId = BigInt(await (evmPublicClient as any).readContract({
       address: RANSOME_GAME_ADDRESS,
       abi: RANSOME_GAME_ABI,
-      functionName: 'currentSessionId',
+      functionName: 'openSessionId',
     }));
     const s = (await (evmPublicClient as any).readContract({
       address: RANSOME_GAME_ADDRESS,
@@ -562,21 +647,21 @@ export function useEvmWallet() {
       functionName: 'currentSessionId',
     }));
 
-    const [amount, claimed, expired] = (await (evmPublicClient as any).readContract({
+    const [amount, claimed] = (await (evmPublicClient as any).readContract({
       address: RANSOME_GAME_ADDRESS,
       abi: RANSOME_GAME_ABI,
       functionName: 'claimableOf',
       args: [sessionId, BigInt(deviceId), winType],
-    })) as [bigint, boolean, boolean];
+    })) as [bigint, boolean, number];
 
     if (claimed) throw new Error('This tier is already claimed');
-    if (expired || amount === 0n) {
-      throw new Error('No ransom reserved for this tier — it went to the treasury at the next draw');
+    if (amount === 0n) {
+      throw new Error('No win reserved for this tier');
     }
 
     const walletClient = createWalletClient({
       chain: ROBINHOOD_CHAIN as any,
-      transport: custom((window as any).ethereum),
+      transport: custom(getActiveProvider() as any),
     });
     const tx = await (walletClient as any).writeContract({
       account: address,
@@ -591,10 +676,33 @@ export function useEvmWallet() {
     return { tx, receipt, amount, sessionId, deviceId: BigInt(deviceId), winType };
   };
 
+  /** Cast `count` coin votes for `token` in the current round (one coin per vote). */
+  const castFunnelVote = async (token: `0x${string}`, count: number | bigint = 1) => {
+    if (!address || typeof window === 'undefined') throw new Error('Wallet not connected');
+    if (FUNNEL_MARKET_ADDRESS === '0x0000000000000000000000000000000000000000') {
+      throw new Error('Funnel market not configured');
+    }
+    const walletClient = createWalletClient({
+      chain: ROBINHOOD_CHAIN as any,
+      transport: custom(getActiveProvider() as any),
+    });
+    const tx = await (walletClient as any).writeContract({
+      account: address,
+      address: FUNNEL_MARKET_ADDRESS,
+      abi: FUNNEL_MARKET_ABI,
+      functionName: 'vote',
+      args: [token, BigInt(count)],
+      chain: ROBINHOOD_CHAIN,
+    });
+    await (evmPublicClient as any).waitForTransactionReceipt({ hash: tx });
+    return tx as `0x${string}`;
+  };
+
   return {
     address,
     chainId,
     connecting,
+    connectError,
     connect,
     disconnect,
     switchNetwork,
@@ -606,10 +714,10 @@ export function useEvmWallet() {
     vaultXBalance,
     lockedXAmount,
     requiredLock,
-    isDiscountEligible,
+    isLockEligible,
     yieldBalance,
     tokenPriceInUsd,
-    xTokensPerTicket: tokensPerTicket(tokenPriceInUsd, isDiscountEligible),
+    xTokensPerTicket: tokensPerTicket(tokenPriceInUsd),
     isUnbonding,
     unlockTimestamp,
     claimTestXFaucet,
@@ -621,6 +729,7 @@ export function useEvmWallet() {
     mintConsoles,
     readDrawnNumbers,
     claimConsoleWin,
+    castFunnelVote,
     refreshBalances,
   };
 }

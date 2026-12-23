@@ -16,9 +16,11 @@ import "./LaunchCurve.sol";
  * The factory is also the board's registry: `coinCount()` + `coins(i)` give the
  * UI one list, and `curveOf(token)` resolves a token back to its curve.
  *
- * Fee config is fixed at launch — `feeCollector` and `treasury` are read when
- * the curve is created. Changing them here only affects FUTURE launches, never
- * an existing coin.
+ * Fee config is fixed at launch — `feeCollector` is read when the curve is
+ * created. Changing it here only affects FUTURE launches, never an existing coin.
+ *
+ * `treasury` is the launch-fee recipient only. Trade fees carry no treasury
+ * slice: 70% of the 1% fee goes to the creator and 30% to the funnel.
  */
 contract LaunchFactory {
     struct Coin {
@@ -41,6 +43,8 @@ contract LaunchFactory {
     address public owner;
     address public treasury;
     address public feeCollector;
+    /// @notice Funnel market that holds the launched coin slice of every trade fee.
+    address public funnelMarket;
     /// @notice R2 destination for every curve this factory creates. Fixed here
     ///         so no caller can pick where a coin graduates to.
     address public immutable graduator;
@@ -59,6 +63,7 @@ contract LaunchFactory {
     );
     event TreasuryUpdated(address indexed treasury);
     event FeeCollectorUpdated(address indexed feeCollector);
+    event FunnelMarketUpdated(address indexed funnelMarket);
     event OwnershipTransferred(address indexed owner);
 
     modifier onlyOwner() {
@@ -66,14 +71,21 @@ contract LaunchFactory {
         _;
     }
 
-    constructor(address _treasury, address _feeCollector, address _graduator) {
+    constructor(
+        address _treasury,
+        address _feeCollector,
+        address _graduator,
+        address _funnelMarket
+    ) {
         require(_treasury != address(0), "LaunchFactory: zero treasury");
         require(_feeCollector != address(0), "LaunchFactory: zero collector");
         require(_graduator != address(0), "LaunchFactory: zero graduator");
+        require(_funnelMarket != address(0), "LaunchFactory: zero funnel market");
         owner = msg.sender;
         treasury = _treasury;
         feeCollector = _feeCollector;
         graduator = _graduator;
+        funnelMarket = _funnelMarket;
     }
 
     /**
@@ -112,8 +124,8 @@ contract LaunchFactory {
             token,
             msg.sender,
             feeRecipient,
-            treasury,
             feeCollector,
+            funnelMarket,
             address(this),
             graduator
         );
@@ -187,6 +199,12 @@ contract LaunchFactory {
         require(_feeCollector != address(0), "LaunchFactory: zero collector");
         feeCollector = _feeCollector;
         emit FeeCollectorUpdated(_feeCollector);
+    }
+
+    function setFunnelMarket(address _funnelMarket) external onlyOwner {
+        require(_funnelMarket != address(0), "LaunchFactory: zero funnel market");
+        funnelMarket = _funnelMarket;
+        emit FunnelMarketUpdated(_funnelMarket);
     }
 
     function transferOwnership(address _owner) external onlyOwner {

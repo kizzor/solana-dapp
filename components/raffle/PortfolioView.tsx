@@ -78,14 +78,14 @@ export default function PortfolioView({
 
       <div className="rf-tiles">
         <button className="rf-tile" onClick={onOpenLock}>
-          <span className="rf-tile-k">LOCKED RAFFLE</span>
+          <span className="rf-tile-k">LOCKED CASINO</span>
           <strong className="rf-tile-v">{fmtCompact(lockedNum)}</strong>
           <span className={`rf-tile-state ${lockEligible ? 'is-up' : ''}`}>
             {isUnbonding
-              ? 'unbonding — discount paused'
+              ? 'unbonding — 24h exit running'
               : lockEligible
-                ? '50% ticket discount active'
-                : 'lock 1,000 for half-price tickets'}
+                ? 'locked — staking the jackpot'
+                : 'lock CASINO to stake the jackpot'}
           </span>
         </button>
 

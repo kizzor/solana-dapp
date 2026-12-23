@@ -58,8 +58,8 @@ export default function CarnivalHeader({
           )}
           <div className="cv-brand-mark">🎰</div>
           <div>
-            <h1 className="cv-title">CARNIVAL</h1>
-            <p className="cv-sub">15-NUMBER RAFFLE · RETRO SLOT ARENA</p>
+            <h1 className="cv-title">CASINO.FUN</h1>
+            <p className="cv-sub">15-NUMBER CASINO · RETRO SLOT ARENA</p>
           </div>
           {devMode && <span className="cv-dev">DEV MODE</span>}
         </div>

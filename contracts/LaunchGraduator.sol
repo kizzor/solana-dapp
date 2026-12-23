@@ -21,8 +21,8 @@ interface ILaunchFactoryView {
 
 interface ILaunchCurveConfig {
     function creatorFeeRecipient() external view returns (address);
-    function treasury() external view returns (address);
     function feeCollector() external view returns (address);
+    function funnelMarket() external view returns (address);
 }
 
 /**
@@ -209,7 +209,7 @@ contract LaunchGraduator is IUnlockCallback {
         uint256 tokenAmount
     ) internal {
         ILaunchCurveConfig curve = ILaunchCurveConfig(msg.sender);
-        hook.registerPool(key, curve.creatorFeeRecipient(), curve.treasury(), curve.feeCollector());
+        hook.registerPool(key, curve.creatorFeeRecipient(), curve.feeCollector(), curve.funnelMarket());
 
         uint256 locked = tokenAmount - tokUsed;
         lockedTokens[token] = locked;

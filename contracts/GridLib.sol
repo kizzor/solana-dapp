@@ -45,7 +45,7 @@ library GridLib {
      * @param winType 0 = EARLY_FIVE (any five on the board), 1-3 = the top,
      *        middle and bottom lines, 4-6 = a full house (all fifteen). The
      *        full-house rung is NOT distinguishable by pattern — the ladder is
-     *        decided by `RansomeGame.fullHouses`, exactly as in the app.
+     *        decided by `RansomeGame.fullHouseRung`, exactly as in the app.
      */
     function completedAt(
         uint8[CELLS] memory grid,

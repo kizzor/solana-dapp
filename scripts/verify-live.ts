@@ -98,14 +98,14 @@ checkAddr('XLockVault.jackpotSink', await lockVault.read.jackpotSink(), addresse
 checkAddr('XLockVault.ransomeVault', await lockVault.read.ransomeVault(), addresses.vault)
 checkEq('XLockVault.lockFuelBps', await lockVault.read.lockFuelBps(), 1000n)
 
-checkAddr('JackpotRouter.heist', await jackpotRouter.read.heist(), deployment.token)
+checkAddr('JackpotRouter.raffle', await jackpotRouter.read.raffle(), deployment.token)
 checkAddr('JackpotRouter.vault', await jackpotRouter.read.vault(), addresses.vault)
 
 const perps = addresses.perpsFeeRouter
   ? await viem.getContractAt('PerpsFeeRouter', addresses.perpsFeeRouter)
   : undefined
 if (perps) {
-  checkAddr('PerpsFeeRouter.heist', await perps.read.heist(), deployment.token)
+  checkAddr('PerpsFeeRouter.raffle', await perps.read.raffle(), deployment.token)
   checkAddr('PerpsFeeRouter.jackpotSink', await perps.read.jackpotSink(), addresses.jackpotRouter)
   const perpsWeth = await perps.read.weth()
   check(

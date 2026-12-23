@@ -126,6 +126,20 @@ export async function deployLocalStack(viem: any) {
   ])
   const launchRouter = await viem.deployContract('LaunchSwapRouter', [poolManagerAddress])
 
+  // Funnel market: holds the launched coins from the 30 bps funnel slice,
+  // records the ticket-minters' vote, and settles voted coins into CASINO.
+  const funnelMarket = await viem.deployContract('FunnelMarket', [
+    game.address,
+    raffle.address,
+    weth.address,
+    swapRouter.address,
+    10000,
+    jackpotRouter.address,
+    poolManagerAddress,
+    launchGraduator.address,
+    launchRouter.address,
+  ])
+
   // P1 launchpad: the factory owns the fee config for every curve it creates.
   // Treasury here is the deployer (launch fees), the jackpot path is the same
   // FeeCollector used by the rest of the stack. R2 fixes the graduator at
@@ -134,8 +148,14 @@ export async function deployLocalStack(viem: any) {
     admin,
     feeCollector.address,
     launchGraduator.address,
+    funnelMarket.address,
   ])
   await launchGraduator.write.setFactory([launchFactory.address])
+  await funnelMarket.write.setFactory([launchFactory.address])
+  await game.write.setFunnelMarket([funnelMarket.address])
+  // Local price feed for the $0.25-per-vote liquidation (MockSwapRouter gives
+  // 1,000 CASINO per ETH, and one ticket/CASINO is $0.50 at the local price).
+  await funnelMarket.write.setEthPriceInUsd([500n * 10n ** 8n])
   await launchHook.write.setRegistrar([launchGraduator.address])
   await launchHook.write.lockRegistrar()
 
@@ -159,6 +179,7 @@ export async function deployLocalStack(viem: any) {
     feeCollector,
     ponsRouter,
     launchFactory,
+    funnelMarket,
     poolManager: poolManagerAddress as `0x${string}`,
     launchHook,
     launchGraduator,

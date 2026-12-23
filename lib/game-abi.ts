@@ -215,6 +215,22 @@ export const RANSOME_VAULT_ABI = [
     outputs: [{ name: '', type: 'uint256' }],
   },
   {
+    // Trapped trading fees, released into the pot at each round start.
+    type: 'function',
+    name: 'funnelReserve',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    // Mints for the next round, held out of the pot until that round starts.
+    type: 'function',
+    name: 'pendingPrizeReserve',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
     type: 'function',
     name: 'treasuryReserve',
     stateMutability: 'view',
@@ -355,7 +371,7 @@ export const RANSOME_GAME_ABI = [
     type: 'function',
     name: 'ticketTokens',
     stateMutability: 'view',
-    inputs: [{ name: 'discounted', type: 'bool' }],
+    inputs: [],
     outputs: [{ name: '', type: 'uint256' }],
   },
   {
@@ -368,7 +384,8 @@ export const RANSOME_GAME_ABI = [
   {
     // The draw also reserves every tier it completes. `winType` 0-3 are the
     // board tiers; 4 means "this grid completed a full house" and the contract
-    // derives FH1/FH2/FH3 from the wallet's lifetime ladder.
+    // derives FH1/FH2/FH3 from the round's ladder. The FH3 draw closes the
+    // round (like draw 59) and rolls to the next session.
     //
     // There is deliberately NO number argument: the ball is derived on-chain
     // from block.prevrandao inside the transaction, so neither the keeper nor
@@ -434,10 +451,13 @@ export const RANSOME_GAME_ABI = [
       { name: 'deviceId', type: 'uint256' },
       { name: 'winType', type: 'uint8' },
     ],
+    // No `expired`: the claim window never closes, so a win waits until the
+    // owner takes it. `splitWith` is how many equal cuts the tier was divided
+    // into, so the cabinet can show "1 of 3".
     outputs: [
       { name: 'amount', type: 'uint256' },
       { name: 'claimed', type: 'bool' },
-      { name: 'expired', type: 'bool' },
+      { name: 'splitWith', type: 'uint32' },
     ],
   },
   {
@@ -449,10 +469,10 @@ export const RANSOME_GAME_ABI = [
   },
   {
     type: 'function',
-    name: 'fullHouses',
+    name: 'fullHouseRung',
     stateMutability: 'view',
-    inputs: [{ name: 'wallet', type: 'address' }],
-    outputs: [{ name: '', type: 'uint32' }],
+    inputs: [{ name: 'sessionId', type: 'uint256' }],
+    outputs: [{ name: '', type: 'uint8' }],
   },
   {
     type: 'function',
@@ -470,6 +490,53 @@ export const RANSOME_GAME_ABI = [
     stateMutability: 'view',
     inputs: [{ name: 'sessionId', type: 'uint256' }],
     outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'function',
+    name: 'isDrawing',
+    stateMutability: 'view',
+    inputs: [{ name: 'sessionId', type: 'uint256' }],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'function',
+    name: 'isRoundStarted',
+    stateMutability: 'view',
+    inputs: [{ name: 'sessionId', type: 'uint256' }],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'function',
+    name: 'waitingSince',
+    stateMutability: 'view',
+    inputs: [{ name: 'sessionId', type: 'uint256' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'openSessionId',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'startRound',
+    stateMutability: 'nonpayable',
+    inputs: [],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'roundPot',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [
+      { name: 'potAtStart', type: 'uint256' },
+      { name: 'potNow', type: 'uint256' },
+      { name: 'pendingFunnel', type: 'uint256' },
+      { name: 'pendingMints', type: 'uint256' },
+    ],
   },
   {
     type: 'function',
@@ -491,5 +558,60 @@ export const RANSOME_GAME_ABI = [
       { name: 'number', type: 'uint8' },
     ],
     outputs: [{ name: '', type: 'bool' }],
+  },
+  // ── read-only getters the keeper needs ───────────────────────────────────
+  // Tickets are USD-denominated and a swap needs the token/WETH pair, so the
+  // keeper reads all three addresses from the game instead of trusting a
+  // second copy in env.
+  { type: 'function', name: 'xToken', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
+  { type: 'function', name: 'weth', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
+  { type: 'function', name: 'usdgToken', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
+    { type: 'function', name: 'dexPoolFee', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint24' }] },
+  { type: 'function', name: 'paused', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool' }] },
+  // Funnel getters: minted for a session, and the round pot (fixed at start).
+  {
+    type: 'function',
+    name: 'roundMintedX',
+    stateMutability: 'view',
+    inputs: [{ name: 'sessionId', type: 'uint256' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  // Coin-vote getters: tickets minted per wallet for a session (vote weight) and
+  // the funnel market that settles the vote at round start.
+  {
+    type: 'function',
+    name: 'roundTickets',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'sessionId', type: 'uint256' },
+      { name: 'wallet', type: 'address' },
+    ],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  { type: 'function', name: 'funnelMarket', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
+] as const;
+
+/**
+ * FeeCollector — the launchpad's WETH fees, waiting to be swapped into RAFFLE.
+ *
+ * `flush` is permissionless but takes `minRaffleOut`, so the keeper must price
+ * the swap itself; passing 0 is a sandwich invitation (see the contract's own
+ * warning). `canFlush` is the cheap pre-check: threshold met and not paused.
+ */
+export const FEE_COLLECTOR_ABI = [
+  { type: 'function', name: 'canFlush', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool' }] },
+  { type: 'function', name: 'pending', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'flushThreshold', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'paused', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool' }] },
+  { type: 'function', name: 'raffle', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
+  {
+    type: 'function',
+    name: 'flush',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'minRaffleOut', type: 'uint256' }],
+    outputs: [
+      { name: 'raffleOut', type: 'uint256' },
+      { name: 'newReserve', type: 'uint256' },
+    ],
   },
 ] as const;

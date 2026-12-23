@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatUnits } from 'viem';
 import { evmPublicClient } from './evm-client';
-import { ROBINHOOD_CHAIN_ID, RANSOME_GAME_ADDRESS, RANSOME_VAULT_ADDRESS } from './robinhood-config';
+import { ROBINHOOD_CHAIN_ID, RANSOME_GAME_ADDRESS, RANSOME_VAULT_ADDRESS, ROUND_WAIT_SECONDS } from './robinhood-config';
 import { RANSOME_GAME_ABI, RANSOME_VAULT_ABI } from './game-abi';
 import type { EvmWallet } from './use-evm-wallet';
 import {
@@ -59,6 +59,10 @@ export type SessionRead = {
   active: boolean;
   startedAt: number;
   drawn: number[];
+  /** True once the round's draws have started (the pot is final). */
+  drawing: boolean;
+  /** When the round's waiting phase began (round creation time). */
+  waitingSince: number;
 };
 
 async function readSession(): Promise<SessionRead> {
@@ -69,12 +73,26 @@ async function readSession(): Promise<SessionRead> {
       functionName: 'currentSessionId',
     }),
   );
-  const s = (await (evmPublicClient as any).readContract({
-    address: RANSOME_GAME_ADDRESS,
-    abi: RANSOME_GAME_ABI,
-    functionName: 'getSession',
-    args: [id],
-  })) as [bigint, number, boolean, bigint, readonly number[]];
+  const [s, drawing, waitingSince] = (await Promise.all([
+    (evmPublicClient as any).readContract({
+      address: RANSOME_GAME_ADDRESS,
+      abi: RANSOME_GAME_ABI,
+      functionName: 'getSession',
+      args: [id],
+    }),
+    (evmPublicClient as any).readContract({
+      address: RANSOME_GAME_ADDRESS,
+      abi: RANSOME_GAME_ABI,
+      functionName: 'isDrawing',
+      args: [id],
+    }),
+    (evmPublicClient as any).readContract({
+      address: RANSOME_GAME_ADDRESS,
+      abi: RANSOME_GAME_ABI,
+      functionName: 'waitingSince',
+      args: [id],
+    }),
+  ])) as [[bigint, number, boolean, bigint, readonly number[]], boolean, bigint];
 
   return {
     id,
@@ -82,15 +100,19 @@ async function readSession(): Promise<SessionRead> {
     active: Boolean(s[2]),
     startedAt: Number(s[3]),
     drawn: Array.from(s[4]).map(Number),
+    drawing: Boolean(drawing),
+    waitingSince: Number(waitingSince),
   };
 }
 
+/// The pot shown to users: the round's final pot once drawing starts, else the
+/// pot now (it still grows with waiting mints, the funnel and the voted coins).
 async function readPot(): Promise<{ tokens: bigint; usd: number }> {
-  const [reserve, price8] = (await Promise.all([
+  const [sessionId, price8] = (await Promise.all([
     (evmPublicClient as any).readContract({
-      address: RANSOME_VAULT_ADDRESS,
-      abi: RANSOME_VAULT_ABI,
-      functionName: 'prizePoolReserve',
+      address: RANSOME_GAME_ADDRESS,
+      abi: RANSOME_GAME_ABI,
+      functionName: 'currentSessionId',
     }),
     (evmPublicClient as any).readContract({
       address: RANSOME_GAME_ADDRESS,
@@ -98,6 +120,20 @@ async function readPot(): Promise<{ tokens: bigint; usd: number }> {
       functionName: 'tokenPriceInUsd',
     }),
   ])) as [bigint, bigint];
+  const [drawing, pot] = (await Promise.all([
+    (evmPublicClient as any).readContract({
+      address: RANSOME_GAME_ADDRESS,
+      abi: RANSOME_GAME_ABI,
+      functionName: 'isDrawing',
+      args: [sessionId],
+    }),
+    (evmPublicClient as any).readContract({
+      address: RANSOME_GAME_ADDRESS,
+      abi: RANSOME_GAME_ABI,
+      functionName: 'roundPot',
+    }),
+  ])) as [boolean, readonly [bigint, bigint, bigint, bigint]];
+  const reserve = drawing ? pot[0] : pot[1];
 
   const whole = Number(formatUnits(reserve as bigint, 18));
   // price8 is 8 dp; a USD figure is display-only, and the token rail re-quotes
@@ -149,7 +185,14 @@ export function useRafflePot(): RafflePot {
 
 /* ── the cabinet itself ─────────────────────────────────────────────────── */
 
-export type CabinetClaim = { winType: number; amount: bigint; usd: number; label: string };
+export type CabinetClaim = {
+  winType: number;
+  amount: bigint;
+  usd: number;
+  label: string;
+  /** Equal cuts this tier was split into (1 = the only winner). */
+  splitWith: number;
+};
 
 export type CabinetTicket = StoredTicket & {
   matched: number[];
@@ -172,7 +215,7 @@ export type CabinetGame = {
   claimableCount: number;
   claimableUsd: number;
   priceSet: boolean;
-  mint: (count: number, rail: 'RAFFLE' | 'USDG') => Promise<void>;
+  mint: (count: number, rail: 'CASINO' | 'USDG') => Promise<void>;
   claim: (deviceId: number, winType: number) => Promise<void>;
   refresh: () => void;
 };
@@ -203,13 +246,12 @@ export function useCabinetGame(wallet: EvmWallet): CabinetGame {
   const load = useCallback(
     async (announce = false) => {
       if (!CABINET_LIVE) return;
-      if (!address) {
-        setSession(null);
-        setTickets([]);
-        return;
-      }
       try {
         setLoading(true);
+        // The machine itself is public: the draw, the clock and the pot must
+        // turn even before a wallet connects. Only the ticket store needs an
+        // address — gating everything on `address` left the cabinet stuck on
+        // "AWAITING DRAW" for every visitor who had not connected yet.
         const s = await readSession();
         const [pot, price] = await Promise.all([
           readPot(),
@@ -220,27 +262,28 @@ export function useCabinetGame(wallet: EvmWallet): CabinetGame {
           }) as Promise<bigint>,
         ]);
 
-        const stored = loadTickets(ROBINHOOD_CHAIN_ID, address).filter(
-          (t) => t.sessionId === s.id.toString(),
-        );
+        const stored = address
+          ? loadTickets(ROBINHOOD_CHAIN_ID, address).filter((t) => t.sessionId === s.id.toString())
+          : [];
 
         const priced = await Promise.all(
           stored.map(async (t) => {
             const claims: CabinetClaim[] = [];
             for (const winType of WIN_TYPES) {
-              const [amount, claimed, expired] = (await (evmPublicClient as any).readContract({
+              const [amount, claimed, splitWith] = (await (evmPublicClient as any).readContract({
                 address: RANSOME_GAME_ADDRESS,
                 abi: RANSOME_GAME_ABI,
                 functionName: 'claimableOf',
                 args: [s.id, BigInt(t.deviceId), winType],
-              })) as [bigint, boolean, boolean];
+              })) as [bigint, boolean, number];
 
-              if (amount > 0n && !claimed && !expired) {
+              if (amount > 0n && !claimed) {
                 claims.push({
                   winType,
                   amount,
                   usd: Number(formatUnits(amount, 18)) * (Number(price) / 1e8),
                   label: TIER_LABELS[winType] ?? 'Win',
+                  splitWith: Math.max(1, Number(splitWith)),
                 });
               }
             }
@@ -287,7 +330,7 @@ export function useCabinetGame(wallet: EvmWallet): CabinetGame {
 
   // ── mint ────────────────────────────────────────────────────────────────
   const mint = useCallback(
-    async (count: number, rail: 'RAFFLE' | 'USDG') => {
+    async (count: number, rail: 'CASINO' | 'USDG') => {
       if (!CABINET_LIVE) return;
       if (!address) {
         setError('Connect a wallet to mint');
@@ -316,7 +359,7 @@ export function useCabinetGame(wallet: EvmWallet): CabinetGame {
           Array.from({ length: BOARD_ROWS }, (_, r) => b.slice(r * BOARD_COLS, (r + 1) * BOARD_COLS)),
         );
 
-        const out = (await wallet.mintConsoles(rail === 'RAFFLE' ? 'X' : 'USDG', count, grids)) as {
+        const out = (await wallet.mintConsoles(rail === 'CASINO' ? 'X' : 'USDG', count, grids)) as {
           deviceIds?: number[];
         };
 
@@ -371,7 +414,7 @@ export function useCabinetGame(wallet: EvmWallet): CabinetGame {
           `${TIER_LABELS[winType] ?? 'Win'} collected — ${Number(formatUnits(res.amount, 18)).toLocaleString(
             undefined,
             { maximumFractionDigits: 2 },
-          )} RAFFLE.`,
+          )} CASINO.`,
         );
         await load();
       } catch (e: any) {
@@ -383,8 +426,14 @@ export function useCabinetGame(wallet: EvmWallet): CabinetGame {
     [tickets, load, wallet],
   );
 
-  const countdown = session ? Math.max(0, session.startedAt + (session.drawCount + 1) * DRAW_SECONDS - now) : 0;
-  const sessionSecs = session ? Math.max(0, now - session.startedAt) : 0;
+  const countdown = session
+    ? session.drawing
+      ? Math.max(0, session.startedAt + (session.drawCount + 1) * DRAW_SECONDS - now)
+      : Math.max(0, session.waitingSince + ROUND_WAIT_SECONDS - now)
+    : 0;
+  const sessionSecs = session
+    ? Math.max(0, now - (session.drawing ? session.startedAt : session.waitingSince))
+    : 0;
 
   const claimableCount = tickets.reduce((n, t) => n + t.claims.length, 0);
   const claimableUsd = tickets.reduce((n, t) => n + t.claims.reduce((s, c) => s + c.usd, 0), 0);

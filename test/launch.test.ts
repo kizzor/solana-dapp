@@ -7,7 +7,7 @@ const { viem, provider } = await network.connect()
 
 const SUPPLY = parseEther('1000000000')
 const GRADUATION = parseEther('4.2')
-const JACKPOT_SHARE_BPS = 2_900n // 29% of the fee
+const JACKPOT_SHARE_BPS = 3_000n // 30% of the fee -> funnel
 const CREATOR_SHARE_BPS = 7_000n // 70% of the fee
 const BPS = 10_000n
 
@@ -38,14 +38,29 @@ async function deployAll() {
     parseEther('0.001'),
   ])
 
+  // The funnel market holds the launched-coin slice of every trade fee.
+  const funnel = await viem.deployContract('FunnelMarket', [
+    owner.account.address, // game placeholder (no voting in this suite)
+    raffle.address,
+    weth.address,
+    swapRouter.address,
+    10000,
+    jackpot.address,
+    owner.account.address, // pool manager placeholder
+    owner.account.address, // graduator placeholder
+    owner.account.address, // launch router placeholder
+  ])
+
   // P1 does not graduate in this suite; the address is only stored on each curve.
   const factory = await viem.deployContract('LaunchFactory', [
     owner.account.address, // treasury
     collector.address,
     owner.account.address, // graduator placeholder
+    funnel.address,
   ])
+  await funnel.write.setFactory([factory.address])
 
-  return { owner, alice, bob, carol, raffle, weth, vault, jackpot, swapRouter, collector, factory }
+  return { owner, alice, bob, carol, raffle, weth, vault, jackpot, swapRouter, collector, funnel, factory }
 }
 
 type Ctx = Awaited<ReturnType<typeof deployAll>>
@@ -71,8 +86,8 @@ async function launch(
 
 const split = (fee: bigint) => ({
   creator: (fee * CREATOR_SHARE_BPS) / BPS,
-  jackpot: (fee * JACKPOT_SHARE_BPS) / BPS,
-  treasury: fee - (fee * CREATOR_SHARE_BPS) / BPS - (fee * JACKPOT_SHARE_BPS) / BPS,
+  // The funnel takes the remainder, so the two buckets always sum to `fee`.
+  jackpot: fee - (fee * CREATOR_SHARE_BPS) / BPS,
 })
 
 describe('LaunchFactory', () => {
@@ -94,7 +109,12 @@ describe('LaunchFactory', () => {
 
     const aliceTokens = await token.read.balanceOf([ctx.alice.account.address])
     const supplyInCurve = await token.read.balanceOf([curve.address])
-    assert.equal(supplyInCurve + aliceTokens, SUPPLY, 'the whole fixed supply is accounted for')
+    const funnelTokens = await ctx.funnel.read.coinReserve([coin.token])
+    assert.equal(
+      supplyInCurve + aliceTokens + funnelTokens,
+      SUPPLY,
+      'the whole fixed supply is accounted for (curve + creator + funnel)',
+    )
     assert.ok(aliceTokens > 0n, 'creator got tokens for the first buy')
     assert.equal(await token.read.totalSupply(), SUPPLY)
   })
@@ -118,23 +138,30 @@ describe('LaunchFactory', () => {
   })
 })
 
-describe('LaunchCurve — 70 / 29 / 1 taken in the quote asset', () => {
-  it('splits the first buy exactly and sends the jackpot slice to FeeCollector', async () => {
+describe('LaunchCurve — 70 / 30 split, funnel slice paid in the created coin', () => {
+  it('splits the first buy exactly and credits the funnel in the launched coin', async () => {
     const ctx = await deployAll()
-    const { curve } = await launch(ctx, ctx.alice, parseEther('1'))
+    const { coin, curve, token } = await launch(ctx, ctx.alice, parseEther('1'))
 
     const fee = parseEther('0.01') // 1% of 1 ETH
     const cuts = split(fee)
     assert.equal(await curve.read.creatorFees(), cuts.creator)
-    assert.equal(await curve.read.treasuryFees(), cuts.treasury)
     assert.equal(await curve.read.jackpotFees(), cuts.jackpot)
 
+    // The funnel slice is paid in the launched coin, not WETH.
+    const creatorCut = cuts.creator
+    const funnelCut = fee - creatorCut
+    const netEth = parseEther('1') - creatorCut
+    const totalTokens = (SUPPLY * netEth) / (parseEther('1') + netEth)
+    const expectedFunnelTokens = (totalTokens * funnelCut) / netEth
     assert.equal(
-      await ctx.collector.read.pending(),
-      cuts.jackpot,
-      'the 29 bps is waiting in FeeCollector as WETH',
+      await ctx.funnel.read.coinReserve([coin.token]),
+      expectedFunnelTokens,
+      'the 30 bps funnel slice is held as the created coin',
     )
-    assert.equal(await ctx.vault.read.prizePoolReserve(), 0n, 'nothing reaches the pot before a flush')
+    assert.equal(await ctx.collector.read.pending(), 0n, 'no WETH fee is accrued any more')
+    assert.equal(await ctx.vault.read.prizePoolReserve(), 0n, 'nothing reaches the pot before settlement')
+    assert.ok((await token.read.balanceOf([ctx.alice.account.address])) > 0n, 'creator got coins')
   })
 
   it('quotes a buy, takes the fee, and moves the price up', async () => {
@@ -176,12 +203,11 @@ describe('LaunchCurve — 70 / 29 / 1 taken in the quote asset', () => {
     assert.ok(sellQuote[0] > 0n)
   })
 
-  it('lets the creator claim the 70 bps and the treasury claim its remainder', async () => {
+  it('lets the creator claim the 70 bps and keeps nothing for a treasury', async () => {
     const ctx = await deployAll()
     const { curve } = await launch(ctx, ctx.alice, parseEther('1'))
 
     const creatorAccrued = await curve.read.creatorFees()
-    const treasuryAccrued = await curve.read.treasuryFees()
     const kid = await viem.getPublicClient().then((c) => c.getBalance({ address: curve.address }))
 
     await curve.write.claimCreatorFees({ account: ctx.alice.account })
@@ -189,14 +215,7 @@ describe('LaunchCurve — 70 / 29 / 1 taken in the quote asset', () => {
     assert.equal(
       await viem.getPublicClient().then((c) => c.getBalance({ address: curve.address })),
       kid - creatorAccrued,
-      'the claim leaves the contract',
-    )
-
-    await curve.write.claimTreasuryFees({ account: ctx.owner.account })
-    assert.equal(await curve.read.treasuryFees(), 0n)
-    assert.equal(
-      await viem.getPublicClient().then((c) => c.getBalance({ address: curve.address })),
-      kid - creatorAccrued - treasuryAccrued,
+      'the claim leaves the contract; only the forwarded funnel slice is gone',
     )
   })
 
@@ -332,21 +351,13 @@ describe('LaunchCurve — launch protection and the graduation ceiling', () => {
   })
 })
 
-describe('Launchpad → FeeCollector → vault', () => {
-  it('flushes the launch fees into the prize reserve with no treasury skim', async () => {
+describe('Launchpad → FunnelMarket (launched coin, not WETH)', () => {
+  it('holds the created coin in the funnel rather than accruing WETH in FeeCollector', async () => {
     const ctx = await deployAll()
-    await launch(ctx, ctx.alice, parseEther('1'))
+    const { coin } = await launch(ctx, ctx.alice, parseEther('1'))
 
-    const jackpotPending = await ctx.collector.read.pending()
-    assert.ok(jackpotPending >= parseEther('0.001'), `pending=${jackpotPending}`)
-
-    const before = await ctx.vault.read.prizePoolReserve()
-    await ctx.collector.write.flush([1n])
-    const after = await ctx.vault.read.prizePoolReserve()
-    const swapped = await ctx.collector.read.totalFlushedHeist()
-
-    assert.equal(await ctx.collector.read.pending(), 0n)
-    assert.equal(after - before, swapped, 'the whole swapped amount credits the reserve')
-    assert.equal(await ctx.vault.read.treasuryReserve(), 0n, 'no 1% skim on the jackpot door')
+    assert.equal(await ctx.collector.read.pending(), 0n, 'FeeCollector accrues no launch fee anymore')
+    assert.ok((await ctx.funnel.read.coinReserve([coin.token])) > 0n, 'the funnel holds the created coin')
+    assert.equal(await ctx.vault.read.treasuryReserve(), 0n, 'no 1% skim on any funnel path')
   })
 })

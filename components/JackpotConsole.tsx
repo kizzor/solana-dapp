@@ -26,14 +26,14 @@ type JackpotEvent = {
   id: number
   source: Source
   usd: number
-  heist: number
+  raffle: number
   tx: string
   block: number
   at: number
 }
 
 /** Demo price. The real feed reads the same oracle the ticket price uses. */
-const HEIST_PRICE_USD = 0.0042
+const RAFFLE_PRICE_USD = 0.0042
 /** Platform fee paid to the jackpot is 60 bps of trade volume. */
 const PLATFORM_FEE_BPS = 60
 /** Creator keeps 30 bps — the launch incentive, untouched. */
@@ -75,7 +75,7 @@ function usdFull(n: number): string {
   return `$${Math.floor(n).toLocaleString('en-US')}`
 }
 
-function heist(n: number): string {
+function raffle(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '0'
   if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`
   if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`
@@ -115,7 +115,7 @@ function seedFeed(): JackpotEvent[] {
     id: i + 1,
     source: r.source,
     usd: r.usd,
-    heist: r.usd / HEIST_PRICE_USD,
+    raffle: r.usd / RAFFLE_PRICE_USD,
     tx: shortTx(),
     block: 4_182_000 + i * 137,
     at: r.at,
@@ -146,7 +146,7 @@ export default function JackpotConsole() {
       id,
       source,
       usd: amountUsd,
-      heist: amountUsd / HEIST_PRICE_USD,
+      raffle: amountUsd / RAFFLE_PRICE_USD,
       tx: shortTx(),
       block: blockRef.current,
       at: Date.now(),
@@ -196,7 +196,7 @@ export default function JackpotConsole() {
 
   const prizePoolUsd = totalUsd * 0.99
   const treasuryUsd = totalUsd - prizePoolUsd
-  const totalHeist = totalUsd / HEIST_PRICE_USD
+  const totalRaffle = totalUsd / RAFFLE_PRICE_USD
   const flushPct = Math.min(100, (pending / FLUSH_THRESHOLD_USD) * 100)
 
   return (
@@ -204,7 +204,7 @@ export default function JackpotConsole() {
       {/* ── top bar ─────────────────────────────────────────────────────── */}
       <header className="jc-top">
         <div>
-          <div className="jc-kicker">HEIST CASINO · SEGMENT 1</div>
+          <div className="jc-kicker">CASINO · SEGMENT 1</div>
           <h1 className="jc-title">JACKPOT CONSOLE</h1>
           <p className="jc-sub">
             Every coin launched here pays the slot jackpot. This is where you watch it land.
@@ -225,10 +225,10 @@ export default function JackpotConsole() {
       {/* ── hero ────────────────────────────────────────────────────────── */}
       <section className={`jc-hero ${pulse ? 'jc-hero-pulse' : ''}`}>
         <div className="jc-hero-left">
-          <div className="jc-hero-k">PRIZE POOL — PAID IN HEIST</div>
+          <div className="jc-hero-k">PRIZE POOL — PAID IN CASINO</div>
           <div className="jc-hero-v">{usdFull(prizePoolUsd)}</div>
-          <div className="jc-hero-heist">
-            ≈ {heist(totalHeist * 0.99)} HEIST <span className="jc-dim">at ${HEIST_PRICE_USD}</span>
+          <div className="jc-hero-raffle">
+            ≈ {raffle(totalRaffle * 0.99)} CASINO <span className="jc-dim">at ${RAFFLE_PRICE_USD}</span>
           </div>
           {pulse && (
             <div key={pulse.id} className="jc-float">
@@ -259,7 +259,7 @@ export default function JackpotConsole() {
           { k: '01', t: 'SOMEONE TRADES', d: 'a coin launched here' },
           { k: '02', t: '1.00% FEE', d: 'creator .30 · jackpot .60 · LP .10' },
           { k: '03', t: 'BUFFER', d: 'USDG waits for the threshold' },
-          { k: '04', t: 'ONE SWAP', d: 'USDG → HEIST, not per trade' },
+          { k: '04', t: 'ONE SWAP', d: 'USDG → CASINO, not per trade' },
           { k: '05', t: 'JACKPOT', d: 'injectJackpot — 100%, no skim' },
         ].map((s, i, arr) => (
           <div className="jc-flow-step" key={s.k}>
@@ -348,7 +348,7 @@ export default function JackpotConsole() {
                     {SOURCE_LABEL[e.source]}
                   </span>
                   <span className="jc-feed-usd">+{usd(e.usd)}</span>
-                  <span className="jc-feed-heist">{heist(e.heist)} HEIST</span>
+                  <span className="jc-feed-raffle">{raffle(e.raffle)} CASINO</span>
                   <span className="jc-feed-tx">{e.tx}</span>
                   <span className="jc-feed-time">{clock(e.at)}</span>
                 </div>
@@ -385,7 +385,7 @@ export default function JackpotConsole() {
           </li>
           <li>
             <strong>It waits, then swaps once.</strong> Small fees pile up in a buffer. When the
-            buffer is big enough, one swap turns it into HEIST and pushes it into the vault.
+            buffer is big enough, one swap turns it into CASINO and pushes it into the vault.
           </li>
           <li>
             <strong>The vault pays players.</strong> 99% becomes prizes, 1% becomes treasury.

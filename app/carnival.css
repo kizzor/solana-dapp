@@ -985,6 +985,7 @@
 
 /* red raffle paper — just the 15 numbers printed in white */
 .cv-sticker {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1015,6 +1016,23 @@
   color: #FFD166;
   text-shadow: 0 0 6px rgba(255, 183, 3, 0.95);
 }
+/* how many equal ways this round's win was split — printed on the strip */
+.cv-sticker-split {
+  position: absolute;
+  right: 4%;
+  top: 4%;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #FFD166;
+  font-size: max(5px, 1.1cqw);
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  z-index: 2;
+}
+
 /* a winning strip flips to green paper and flashes */
 .cv-sticker-win { animation: cvTicketWin 0.72s infinite steps(1, end); }
 @keyframes cvTicketWin {
@@ -1294,4 +1312,150 @@
   .cv-mint-sub { display: none; }
   .cv-tk-num { font-size: 9.5px; }
   .cv-slot.cv-lcd { font-size: max(5px, 1.35cqw); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   §6.66 — SWIPE THE STRIPS, BURN THE LAST TEN SECONDS (2026-11-25)
+
+   The ticket window paged only by the arrows on a desktop; a mouse drag now
+   lands on the same pair a touch swipe does. And the TIMER plate carries a
+   burning ring through the final ten seconds — the draw is a clock, so it
+   should look like one.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.cv-strips {
+  cursor: grab;
+}
+
+.cv-strips.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* the strips are cards, not links — a drag must never start a text selection */
+.cv-strips.is-dragging .cv-sticker {
+  pointer-events: none;
+}
+
+/* burning ring around the timer number */
+.cv-burn {
+  position: absolute;
+  inset: -14% -9%;
+  width: auto;
+  height: auto;
+  transform: rotate(-90deg);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cv-burn-track {
+  fill: none;
+  stroke: rgba(255, 122, 24, 0.2);
+  stroke-width: 3;
+}
+
+.cv-burn-arc {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 2px rgba(255, 209, 102, 0.95)) drop-shadow(0 0 6px rgba(255, 92, 0, 0.85));
+  transition: stroke-dashoffset 0.45s linear;
+  animation: cvBurnFlicker 0.62s steps(2, end) infinite;
+}
+
+.cv-slot-round.is-burning {
+  background: radial-gradient(circle at 50% 50%, #3a1207 0%, #150404 88%);
+  box-shadow:
+    inset 0 0 1.1cqw rgba(0, 0, 0, 0.95),
+    0 0 1.3cqw rgba(255, 92, 0, 0.55);
+}
+
+.cv-slot-round.is-burning .cv-slot-k {
+  color: #ffb347;
+}
+
+.cv-slot-round.is-burning .cv-slot-v {
+  color: #fff;
+  text-shadow:
+    0 0 8px #ff7a18,
+    0 0 18px rgba(247, 37, 133, 0.8);
+  animation: cvBurnPulse 0.85s ease-in-out infinite;
+}
+
+@keyframes cvBurnPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+@keyframes cvBurnFlicker {
+  50% {
+    filter: drop-shadow(0 0 4px rgba(255, 209, 102, 1)) drop-shadow(0 0 11px rgba(255, 92, 0, 0.95));
+    stroke-width: 3.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-burn-arc,
+  .cv-slot-round.is-burning .cv-slot-v {
+    animation: none;
+  }
+}
+
+
+/* ============================================================================
+   SOLANA AURORA REPAINT — arena half (2026-12-09)
+   The page is a near-black room lit by a fixed aurora wash: mint-cyan and
+   emerald at the top, violet and indigo down the right, one hot-pink ember low
+   on the left — the colours of solana.com, with the mint button's gradient as
+   the only other saturated thing. The cabinet stays dark artwork mounted on
+   that light. Appended last so it wins at equal specificity.
+   Delete this block to revert.
+   ========================================================================== */
+
+/* the aurora lives on <body> so it stays put while the storefront scrolls */
+body:has(.rf-app) {
+  background-color: #05060A;
+  background-image:
+    /* the wall: a fine grid, like the panelled back room behind a neon sign */
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 46px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 46px),
+    /* the light that leaked into the room — kept low so the neon does the work */
+    radial-gradient(1100px 680px at 16% -10%, rgba(44, 230, 226, 0.16), transparent 62%),
+    radial-gradient(900px 600px at 80% -8%, rgba(123, 92, 255, 0.18), transparent 64%),
+    radial-gradient(820px 560px at 52% 30%, rgba(23, 184, 144, 0.10), transparent 68%),
+    radial-gradient(760px 520px at 4% 78%, rgba(247, 37, 133, 0.10), transparent 66%),
+    radial-gradient(940px 660px at 99% 86%, rgba(59, 15, 143, 0.26), transparent 68%);
+  background-repeat: repeat, repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  background-attachment: fixed;
+  color: #F5F6F8;
+}
+
+/* no second background behind the machine — the aurora is the stage */
+.cv-shell-arena {
+  background-color: transparent;
+  background-image: none;
+  min-height: 0;
+  padding-top: 0;
+}
+
+/* the machine sits in the dark, lit from the room */
+.cv-shell-arena .cv-machine {
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.55),
+    0 34px 80px rgba(0, 0, 0, 0.65);
+}
+
+/* the live strip becomes a glass pill over the aurora */
+.cv-shell-arena .cv-arena-head {
+  border-radius: 999px;
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 30px rgba(0, 0, 0, 0.35);
 }

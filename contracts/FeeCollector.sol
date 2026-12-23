@@ -8,12 +8,13 @@ import "./interfaces/IRansomeVault.sol";
 
 interface IJackpotSink {
     function injectJackpot(uint256 amount, bytes32 source) external returns (uint256);
+    function injectFunnel(uint256 amount, bytes32 source) external returns (uint256);
 }
 
 /**
  * @title FeeCollector
- * @notice Holds the jackpot slice of launchpad trade fees (29 of every 100 bps)
- *         in WETH and converts it to HEIST in ONE swap per threshold.
+ * @notice Holds the funnel slice of launchpad trade fees (30 of every 100 bps)
+ *         in WETH and converts it to RAFFLE in ONE swap per threshold.
  *
  * Why accumulate instead of swapping per trade (deepseek §6.5 / §2.6):
  *   Per-trade swaps pay gas and slippage on dust and hand MEV a predictable
@@ -26,22 +27,22 @@ interface IJackpotSink {
  *
  * Invariants:
  *   - `pending` always equals the unflushed WETH this contract controls.
- *   - `flush()` can never inject HEIST it did not just buy (approve is exact).
+ *   - `flush()` can never inject RAFFLE it did not just buy (approve is exact).
  *   - A failed swap reverts the whole flush; `pending` is never lost.
  */
 contract FeeCollector {
     IWETH public immutable weth;
-    IERC20 public immutable heist;
+    IERC20 public immutable raffle;
     ISwapRouter public swapRouter;
     IJackpotSink public jackpotSink;
 
     address public owner;
-    uint24 public poolFee;          // Uniswap V3 fee tier of the WETH/HEIST pool
+    uint24 public poolFee;          // Uniswap V3 fee tier of the WETH/RAFFLE pool
     uint256 public flushThreshold;  // WETH (18 dp) required before flush() is allowed
     bool public paused;
 
     uint256 public pending;         // accrued, not yet swapped
-    uint256 public totalFlushedHeist;
+    uint256 public totalFlushedRaffle;
     uint256 public totalTradesAccrued;
 
     uint256 private _status;
@@ -49,7 +50,7 @@ contract FeeCollector {
     uint256 private constant _ENTERED = 2;
 
     event FeeAccrued(address indexed from, uint256 wethAmount, uint256 pendingTotal);
-    event Flushed(uint256 wethIn, uint256 heistOut, uint256 newReserve, bytes32 source);
+    event Flushed(uint256 wethIn, uint256 raffleOut, uint256 newReserve, bytes32 source);
     event RouterUpdated(address indexed router);
     event JackpotSinkUpdated(address indexed sink);
     event PoolFeeUpdated(uint24 poolFee);
@@ -71,21 +72,21 @@ contract FeeCollector {
 
     constructor(
         address _weth,
-        address _heist,
+        address _raffle,
         address _swapRouter,
         address _jackpotSink,
         uint24 _poolFee,
         uint256 _flushThreshold
     ) {
         require(_weth != address(0), "FeeCollector: zero WETH");
-        require(_heist != address(0), "FeeCollector: zero HEIST");
+        require(_raffle != address(0), "FeeCollector: zero RAFFLE");
         require(_swapRouter != address(0), "FeeCollector: zero router");
         require(_jackpotSink != address(0), "FeeCollector: zero sink");
         require(_poolFee > 0, "FeeCollector: zero pool fee");
         require(_flushThreshold > 0, "FeeCollector: zero threshold");
 
         weth = IWETH(_weth);
-        heist = IERC20(_heist);
+        raffle = IERC20(_raffle);
         swapRouter = ISwapRouter(_swapRouter);
         jackpotSink = IJackpotSink(_jackpotSink);
         poolFee = _poolFee;
@@ -118,11 +119,11 @@ contract FeeCollector {
 
     /* ---------------- Flush ---------------- */
 
-    /// @notice Swap all accrued WETH for HEIST and inject it into the jackpot.
+    /// @notice Swap all accrued WETH for RAFFLE and inject it into the jackpot.
     /// @dev Permissionless. Reverts below the threshold, when paused, or when the
-    ///      swap would return less than `minHeistOut` (slippage / sandwich guard).
-    /// @param minHeistOut Minimum HEIST out; pass 0 only in tests.
-    function flush(uint256 minHeistOut) external nonReentrant returns (uint256 heistOut, uint256 newReserve) {
+    ///      swap would return less than `minRaffleOut` (slippage / sandwich guard).
+    /// @param minRaffleOut Minimum RAFFLE out; pass 0 only in tests.
+    function flush(uint256 minRaffleOut) external nonReentrant returns (uint256 raffleOut, uint256 newReserve) {
         require(!paused, "FeeCollector: paused");
         uint256 amount = pending;
         require(amount > 0, "FeeCollector: nothing to flush");
@@ -134,27 +135,27 @@ contract FeeCollector {
         require(weth.approve(address(swapRouter), 0), "FeeCollector: approve reset failed");
         require(weth.approve(address(swapRouter), amount), "FeeCollector: approve failed");
 
-        heistOut = swapRouter.exactInputSingle(
+        raffleOut = swapRouter.exactInputSingle(
             ISwapRouter.ExactInputSingleParams({
                 tokenIn: address(weth),
-                tokenOut: address(heist),
+                tokenOut: address(raffle),
                 fee: poolFee,
                 recipient: address(this),
                 amountIn: amount,
-                amountOutMinimum: minHeistOut,
+                amountOutMinimum: minRaffleOut,
                 sqrtPriceLimitX96: 0
             })
         );
-        require(heistOut > 0, "FeeCollector: zero HEIST out");
+        require(raffleOut > 0, "FeeCollector: zero RAFFLE out");
 
         // Approve exactly what we received — the sink can never pull more.
-        require(heist.approve(address(jackpotSink), 0), "FeeCollector: approve reset failed");
-        require(heist.approve(address(jackpotSink), heistOut), "FeeCollector: approve failed");
+        require(raffle.approve(address(jackpotSink), 0), "FeeCollector: approve reset failed");
+        require(raffle.approve(address(jackpotSink), raffleOut), "FeeCollector: approve failed");
 
-        newReserve = jackpotSink.injectJackpot(heistOut, bytes32("flush"));
-        totalFlushedHeist += heistOut;
+        newReserve = jackpotSink.injectFunnel(raffleOut, bytes32("flush"));
+        totalFlushedRaffle += raffleOut;
 
-        emit Flushed(amount, heistOut, newReserve, bytes32("flush"));
+        emit Flushed(amount, raffleOut, newReserve, bytes32("flush"));
     }
 
     function canFlush() external view returns (bool) {

@@ -80,6 +80,9 @@ await raffle.write.transfer([playerAddress, parseEther('1000')])
 await raffle.write.approve([game.address, totalCost], { account: player.account })
 await game.write.mintWithXToken([boards.length, boards], { account: player.account })
 
+// Draws start only after startRound fixes the pot (funnel + held mints + votes).
+await game.write.startRound()
+
 const minted = await session()
 const deviceIds = boards.map((_, i) => i)
 console.log(
@@ -128,13 +131,12 @@ assert.equal(reveal[1], true, 'revealed board is a legal card')
 assert.equal(reveal[3], true, 'the tier completed after the ticket was minted')
 assert.equal(reveal[4], true, 'the declaration is inside the one-draw window')
 
-const [reserved, alreadyClaimed, expired] = await game.read.claimableOf([
+const [reserved, alreadyClaimed] = await game.read.claimableOf([
   sessionId,
   BigInt(deviceIds[winningBoard]),
   0,
 ])
 assert.equal(alreadyClaimed, false)
-assert.equal(expired, false)
 assert.ok(reserved > 0n, 'the tier reserved a non-zero cut')
 console.log(`reserved: ${formatEther(reserved)} RAFFLE (draws on the wall: ${drawn.length})`)
 

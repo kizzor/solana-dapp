@@ -12,6 +12,8 @@ export type MachineTicket = {
   claimable: boolean
   prizeLabel?: string
   payout?: number
+  /** Equal cuts this win was split into for the round (1 = sole winner). */
+  splitWith?: number
 }
 
 export type BannerLight = {
@@ -167,6 +169,45 @@ export default function CarnivalSlotMachine({
   const stripsRef = useRef<HTMLDivElement | null>(null)
   const [stripPage, setStripPage] = useState(1)
 
+  // Mouse / pen swipe. Touch already scroll-snaps natively, so the pointer
+  // path only takes over where a finger would not: a drag on the desktop.
+  const drag = useRef<{ id: number; x: number; left: number; moved: boolean } | null>(null)
+  const [dragging, setDragging] = useState(false)
+
+  const dragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return
+    const el = stripsRef.current
+    if (!el || pageCount <= 1) return
+    drag.current = { id: e.pointerId, x: e.clientX, left: el.scrollLeft, moved: false }
+    el.setPointerCapture?.(e.pointerId)
+    el.style.scrollBehavior = 'auto'
+  }
+
+  const dragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    const el = stripsRef.current
+    if (!d || !el || d.id !== e.pointerId) return
+    const dx = e.clientX - d.x
+    if (!d.moved && Math.abs(dx) < 5) return
+    d.moved = true
+    setDragging(true)
+    el.scrollLeft = d.left - dx
+  }
+
+  const dragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    const el = stripsRef.current
+    drag.current = null
+    setDragging(false)
+    if (!d || !el) return
+    el.style.scrollBehavior = ''
+    if (!d.moved) return
+    // Land on the nearest pair, exactly like a touch swipe does.
+    const w = el.clientWidth || 1
+    const p = Math.min(pageCount, Math.max(1, Math.round(el.scrollLeft / w) + 1))
+    el.scrollTo({ left: (p - 1) * w, behavior: 'smooth' })
+  }
+
   useEffect(() => {
     const el = stripsRef.current
     if (!el) return
@@ -208,6 +249,14 @@ export default function CarnivalSlotMachine({
   const warm = currentNum !== null && preGameSecs === 0
   const spinning = preGameSecs > 0 || !warm
   const clock = preGameSecs > 0 ? preGameSecs : countdown
+
+  // The last ten seconds burn: a ring drains around the TIMER plate, and the
+  // colour flips to embers so the draw reads as imminent from across a room.
+  const BURN_SECS = 10
+  const burn = warm && countdown > 0 && countdown <= BURN_SECS
+  const burnFrac = burn ? Math.min(1, countdown / BURN_SECS) : 0
+  const BURN_R = 15.5
+  const BURN_C = 2 * Math.PI * BURN_R
 
   return (
     <div className="cv-shell cv-shell-arena">
@@ -264,9 +313,30 @@ export default function CarnivalSlotMachine({
           </div>
 
           {/* timer plate — the round counter is gone, the clock owns this space */}
-          <div className="cv-slot cv-slot-round">
+          <div className={`cv-slot cv-slot-round ${burn ? 'is-burning' : ''}`}>
             <span className="cv-slot-k">TIMER</span>
             <span className="cv-slot-v">{clock}</span>
+            {burn && (
+              <svg className="cv-burn" viewBox="0 0 40 40" aria-hidden="true">
+                <defs>
+                  <linearGradient id="cvBurnGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#FFD166" />
+                    <stop offset="48%" stopColor="#FF7A18" />
+                    <stop offset="100%" stopColor="#F72585" />
+                  </linearGradient>
+                </defs>
+                <circle className="cv-burn-track" cx="20" cy="20" r={BURN_R} />
+                <circle
+                  className="cv-burn-arc"
+                  cx="20"
+                  cy="20"
+                  r={BURN_R}
+                  stroke="url(#cvBurnGrad)"
+                  strokeDasharray={BURN_C}
+                  strokeDashoffset={BURN_C * (1 - burnFrac)}
+                />
+              </svg>
+            )}
           </div>
 
           {/* vault plate: a transparent coloured-glass pyramid — seven slices,
@@ -284,10 +354,12 @@ export default function CarnivalSlotMachine({
           {/* bridges the vault plate to the window edge — masks the art's paytable */}
           <div className="cv-slot cv-vault-fill" aria-hidden="true" />
 
-          {/* the vault total owns the space above the COLLECT key */}
+          {/* the vault total owns the space above the COLLECT key. Compact, like
+              the bricks: a fixed "/ 1,000,000" printed $0.00M for every jackpot
+              under a million, which is where a freshly launched coin starts. */}
           <div className="cv-slot cv-vault-total" aria-label="Vault total">
             <span className="cv-vault-total-k">TOTAL</span>
-            <span className="cv-vault-total-v">${(vaultTotal / 1_000_000).toFixed(2)}M</span>
+            <span className="cv-vault-total-v">{usd(vaultTotal)}</span>
           </div>
 
           {/* CRT screen — single roller (no heading: the number owns the glass) */}
@@ -322,7 +394,15 @@ export default function CarnivalSlotMachine({
 
           {/* ticket window — red strips, two closest to a win in the glass */}
           <div className={`cv-slot cv-window ${claimables.length > 0 ? 'cv-window-hot' : ''}`}>
-            <div className="cv-strips" ref={stripsRef} aria-label="Closest tickets">
+            <div
+              className={`cv-strips ${dragging ? 'is-dragging' : ''}`}
+              ref={stripsRef}
+              aria-label="Closest tickets — drag or swipe for the next pair"
+              onPointerDown={dragStart}
+              onPointerMove={dragMove}
+              onPointerUp={dragEnd}
+              onPointerCancel={dragEnd}
+            >
               {visible.length === 0 ? (
                 <div className="cv-strips-empty">
                   {ranked.length === 0 ? 'NO TICKETS — MINT IN LOBBY' : 'ALL STRIPS TORN — MINT ANOTHER'}
@@ -339,6 +419,14 @@ export default function CarnivalSlotMachine({
                       ].filter(Boolean).join(' ')}
                     >
                       <TicketNumbers numbers={t.numbers} matched={t.matched} />
+                      {(t.splitWith ?? 1) > 1 && (
+                        <span
+                          className="cv-sticker-split"
+                          title={`This win is split ${t.splitWith} equal ways for the round`}
+                        >
+                          1 of {t.splitWith}
+                        </span>
+                      )}
                     </article>
                   ))}
                 </div>
@@ -387,7 +475,7 @@ export default function CarnivalSlotMachine({
             <span className="cv-lcd-sep" />
             <span><i>BET</i>{bet}</span>
             <span className="cv-lcd-sep" />
-            <span><i>CLAIM</i>{claimables.length}</span>
+            <span title="Winnings waiting to be collected"><i>CLAIM</i>{claimableTotal > 0 ? usd(claimableTotal) : claimables.length}</span>
           </div>
 
           {/* lever */}

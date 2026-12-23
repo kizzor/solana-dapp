@@ -10,8 +10,6 @@ const nextConfig = {
   // TS errors are now fixed (tsc --noEmit passes) — builds typecheck again.
   eslint: { ignoreDuringBuilds: true },
   experimental: {
-    // SUI SDK packages (bundled within @mysten/sui, no externals needed)
-    // Solana externals removed — API routes migrated to SUI.
     serverComponentsExternalPackages: []
   },
   webpack: (config, { isServer }) => {

@@ -23,6 +23,8 @@ export interface EvmChainConfig {
 
 // The app's default chain. Point it at 31337 to run against the local harness
 // (`npx hardhat node` + scripts/deploy-local.ts) without touching the real config.
+// Active game chain. Derived from env so a deploy can target Robinhood (4663),
+// Sepolia or a local hardhat node (31337) without a code change.
 export const ROBINHOOD_CHAIN_ID = Number(process.env.NEXT_PUBLIC_CHAIN_ID || 4663);
 
 export const SUPPORTED_EVM_CHAINS: Record<number, EvmChainConfig> = {
@@ -204,6 +206,17 @@ export const X_TOKEN_ADDRESS = (process.env.NEXT_PUBLIC_X_TOKEN_ADDRESS || '0x00
 export const RANSOME_GAME_ADDRESS = (process.env.NEXT_PUBLIC_RANSOME_GAME_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
 export const RANSOME_VAULT_ADDRESS = (process.env.NEXT_PUBLIC_RANSOME_VAULT_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
 export const X_LOCK_VAULT_ADDRESS = (process.env.NEXT_PUBLIC_X_LOCK_VAULT_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
+// FeeCollector holds the launchpad's WETH fees. Only the keeper touches it
+// (flush → buy RAFFLE → inject into the jackpot); the UI never needs it, so the
+// server-only name is accepted too and no public var is required.
+export const FEE_COLLECTOR_ADDRESS = (process.env.RANSOME_FEE_COLLECTOR_ADDRESS ||
+  process.env.NEXT_PUBLIC_FEE_COLLECTOR_ADDRESS ||
+  '0x0000000000000000000000000000000000000000') as `0x${string}`;
+// Uniswap V3 factory used to locate the token/WETH and WETH/USDG pools when a
+// token does not expose `liquidityPool()`. Same default as scripts/set-price.ts.
+export const V3_FACTORY_ADDRESS = (process.env.V3_FACTORY_ADDRESS ||
+  '0x1f7d7550B1b028f7571E69A784071F0205FD2EfA') as `0x${string}`;
+export const WETH_ADDRESS = (process.env.NEXT_PUBLIC_WETH_ADDRESS || ROBINHOOD_WETH) as `0x${string}`;
 
 // P1 launchpad. Zero address = the board falls back to the local dataset.
 export const LAUNCH_FACTORY_ADDRESS = (process.env.NEXT_PUBLIC_LAUNCH_FACTORY_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
@@ -213,17 +226,19 @@ export const LAUNCH_GRADUATOR_ADDRESS = (process.env.NEXT_PUBLIC_LAUNCH_GRADUATO
 export const LAUNCH_ROUTER_ADDRESS = (process.env.NEXT_PUBLIC_LAUNCH_ROUTER_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
 export const LAUNCH_HOOK_ADDRESS = (process.env.NEXT_PUBLIC_LAUNCH_HOOK_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
 export const V4_POOL_MANAGER_ADDRESS = (process.env.NEXT_PUBLIC_V4_POOL_MANAGER_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
-
+// Funnel market: holds the created-coin funnel slice, records the ticket-minters'
+// vote, and settles the voted coins into CASINO at round start, before draw 1.
+export const FUNNEL_MARKET_ADDRESS = (process.env.NEXT_PUBLIC_FUNNEL_MARKET_ADDRESS || '0x0000000000000000000000000000000000000000') as `0x${string}`;
 // Pricing Constants
 export const STANDARD_MINT_PRICE_USD = 0.50;
-export const DISCOUNTED_MINT_PRICE_USD = 0.25;
 export const STANDARD_MINT_PRICE_USDG = 0.50;
-export const DISCOUNTED_MINT_PRICE_USDG = 0.25;
 // Token-rail ticket prices are USD-denominated and live ON-CHAIN:
-// RansomeGame.TICKET_PRICE_USD ($0.50) / TICKET_DISCOUNT_USD ($0.25), converted
-// with RansomeGame.tokenPriceInUsd. Do NOT reintroduce a fixed token count —
+// RansomeGame.TICKET_PRICE_USD ($0.50), converted with
+// RansomeGame.tokenPriceInUsd. Do NOT reintroduce a fixed token count —
 // on a freshly launched coin it made tickets free and could not be corrected.
 // Fallback only. The live number is XLockVault.lockRequirement(), which is
 // USD-denominated when a price source is wired, so it moves with the token price.
 export const REQUIRED_X_LOCK = 1000;
 export const MAX_DRAWS = 59;
+/** Seconds a new round waits for mints and votes before its draws start. */
+export const ROUND_WAIT_SECONDS = 60;
